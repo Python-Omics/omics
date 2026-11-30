@@ -7,20 +7,22 @@ the internal operations of the mixOmics R package.
 """
 
 import numpy as np
+import pandas as pd
+
 
 def cov_pairwise(A, B=None):
     """
     Compute pairwise-complete covariance matrix.
 
-    Equivalent to R's `var(X, na.rm=TRUE, use="pairwise")` when `B` is None, or
-    `cov(X, Y, use="pairwise")`. For each pair of features (i, j), only sample rows 
+    Equivalent to R's 'var(X, na.rm=TRUE, use="pairwise")' when 'B' is None, or
+    'cov(X, Y, use="pairwise")'. For each pair of features (i, j), only sample rows 
     where both features have observed (non-NaN) values are used, centering each column 
     by its subset mean.
 
     Param:
     A: array-like of shape (n_samples, n_features_a); First input dataset.
     B: array-like of shape (n_samples, n_features_b), optional; Second input dataset. 
-    If None, computes the auto-covariance matrix of `A`.
+    If None, computes the auto-covariance matrix of 'A'.
 
     Return:
     np.ndarray of shape (n_features_a, n_features_b); Pairwise-complete covariance matrix.
@@ -62,30 +64,82 @@ def cov_pairwise(A, B=None):
 
 
 def explained_variance(data, variates, ncomp):
+    """Calculate the proportion of variance explained by orthogonal variates.
+
+    Python equivalent of "mixOmics::explained_variance" (R file
+    "R/explained_variance.R"), including its "Check.entry.single" input
+    validation.
+
+    Differences from R:
+        * Accepts pandas "DataFrame" in addition to NumPy arrays.
+        * Returns a "pandas.Series" indexed "comp1..compK" instead of a
+          named numeric vector.
+
+    The redundancy formula is unchanged: missing values in "data" are set to
+    zero, the total variance is the squared Frobenius norm of "data", and the
+    result is "t(t_h) @ data @ data.T @ t_h / ||t_h||^2 / ||data||_F^2".
+    "data" must be the *original* (uncentered) input, as in R; "variates"
+    are computed from centered data by :func:'pythomics.models.rcc.rcc'.
+
+    Parameters
+    ----------
+    data : numpy.ndarray or pandas.DataFrame, shape (n_samples, n_features)
+        Original data matrix. NaN values are treated as zero.
+    variates : numpy.ndarray or pandas.DataFrame, shape (n_samples, n_components)
+        Orthogonal variates/components.
+    ncomp : int
+        Number of components to evaluate, with "1 <= ncomp <=
+        variates.shape[1]".
+
+    Returns
+    -------
+    pandas.Series
+        Proportion of explained variance per component, indexed
+        "["comp1", ..., "compK"]".
+
+    Raises
+    ------
+    TypeError
+        If "data" or "variates" are not arrays/DataFrames.
+    ValueError
+        If inputs are not numeric and 2D, or "ncomp" is out of range.
     """
-    Calculate the proportion of explained variance for each canonical component.
+    if not isinstance(data, (np.ndarray, pd.DataFrame)):
+        raise TypeError("'data' must be a numeric matrix.")
+    if not isinstance(variates, (np.ndarray, pd.DataFrame)):
+        raise TypeError("'variates' must be a numeric matrix.")
 
-    Param:
-    data: array-like of shape (n_samples, n_features); Input data matrix 
-    (uncentered; NaN values are imputed to 0.0).
-    variates: array-like of shape (n_samples, ncomp); Canonical variates /
-    latent variables.
-    ncomp: int; Number of canonical components evaluated.
+    data_values = data.to_numpy(dtype=float) if isinstance(data, pd.DataFrame) else data
+    variates_values = (
+        variates.to_numpy(dtype=float)
+        if isinstance(variates, pd.DataFrame)
+        else variates
+    )
 
-    Return
-    np.ndarray of shape (ncomp,); Proportion of variance explained by each component.
-    """
+    for name, matrix in (("data", data_values), ("variates", variates_values)):
+        if matrix.ndim != 2:
+            raise ValueError(f"'{name}' must be a numeric matrix.")
+        if not np.issubdtype(matrix.dtype, np.number):
+            raise ValueError(f"'{name}' must be a numeric matrix.")
 
-    data = np.asarray(data, dtype=float)
-    data = np.where(np.isnan(data), 0.0, data)
-    norm2 = np.sum(data ** 2)  # ||data||_F^2
+    if ncomp is None or not np.isfinite(ncomp):
+        raise ValueError("invalid value for 'ncomp'.")
+    ncomp = int(round(ncomp))
+    if ncomp < 1 or ncomp > variates_values.shape[1]:
+        raise ValueError("invalid value for 'ncomp'.")
+
+    data_values = np.where(np.isnan(data_values), 0.0, data_values)
+    norm2 = np.sum(data_values ** 2)  # ||data||_F^2
 
     expl_var = np.zeros(ncomp)
     for h in range(ncomp):
-        t_h = variates[:, h]
-        a = t_h @ data  # shape (p,)
+        t_h = variates_values[:, h]
+        a = t_h @ data_values  # shape (p,)
         expl_var[h] = np.sum(a ** 2) / np.sum(t_h ** 2) / norm2
-    return expl_var
+
+    return pd.Series(
+        expl_var, index=[f"comp{h + 1}" for h in range(ncomp)], name=None
+    )
 
 def estimate_lambda_var(xc, n):
     """
@@ -133,7 +187,7 @@ def estimate_lambda_cor(xs, n, p):
     p: int; Number of features.
 
     Return:
-    float: Optimal correlation shrinkage intensity (`lambda_cor`) between 0.0 and 1.0.
+    float: Optimal correlation shrinkage intensity ('lambda_cor') between 0.0 and 1.0.
     """
 
     if p == 1:
