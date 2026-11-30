@@ -16,6 +16,7 @@ dependencies = [
     "scipy>=1.13",
     "scikit-learn>=1.4",
     "networkx>=3.2",
+    "joblib>=1.4",
 ]
 
 # Dependencias opcionales (no se instalan con `pip install pythomics`)
