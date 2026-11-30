@@ -3,7 +3,7 @@
 mint_r_vs_python.py
 ===================
 
-Versión ejecutable como script único del notebook ``mint_r_vs_python.ipynb``.
+Versión ejecutable como script único del notebook ``tests/comparison/mint_r_vs_python.ipynb``.
 
 Hace todo lo que hace el notebook:
 
@@ -15,9 +15,9 @@ Hace todo lo que hace el notebook:
 6. Guarda CSVs, configuración y gráficos en ``results/mint_r_vs_python/``.
 
 Uso:
-    python mint_r_vs_python.py
-    python mint_r_vs_python.py --study-source artificial --no-plots
-    python mint_r_vs_python.py --backend rscript --output-dir results/comparacion
+    python tests/comparison/mint_r_vs_python.py
+    python tests/comparison/mint_r_vs_python.py --study-source artificial --no-plots
+    python tests/comparison/mint_r_vs_python.py --backend rscript --output-dir results/comparacion
 
 Requisitos:
     - R con mixOmics (``install.packages("mixOmics")``).
@@ -42,22 +42,10 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 def _find_project_root() -> Path:
     here = Path(__file__).resolve().parent
-    if (here / "pythomics").is_dir():
-        return here
-
-    candidates = [Path.cwd().resolve(), *Path.cwd().resolve().parents]
-    candidates.extend([
-        Path.home() / "omics",
-        Path.home() / "projects" / "omics",
-        Path.home() / "repos" / "omics",
-    ])
-    for pattern in ("*/pythomics", "*/*/pythomics"):
-        candidates.extend(p.parent for p in Path.home().glob(pattern) if p.is_dir())
-
-    for candidate in candidates:
+    for candidate in [here, *here.parents, Path.cwd().resolve(), *Path.cwd().resolve().parents]:
         if (candidate / "pythomics").is_dir():
             return candidate
-    return here
+    raise RuntimeError("No se encontró la raíz del repo (pythomics/).")
 
 
 def _bootstrap_project_venv(root: Path) -> Path | None:
@@ -135,7 +123,7 @@ def export_nutrimouse_with_r(csv_path: Path) -> None:
 
 def load_nutrimouse(results_dir: Path) -> tuple[dict[str, pd.DataFrame], np.ndarray, np.ndarray]:
     """Carga/exporta nutrimouse y construye X_dict, Y y study."""
-    candidates = [ROOT / "nutrimouse.csv", results_dir / "nutrimouse.csv"]
+    candidates = [ROOT / "data" / "nutrimouse.csv", results_dir / "nutrimouse.csv"]
     csv_path = next((p for p in candidates if p.exists()), None)
 
     if csv_path is None:

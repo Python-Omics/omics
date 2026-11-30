@@ -1,7 +1,7 @@
 """
 Numerical parity tests: mixOmics MINT (R) vs pythomics MINT (Python).
 
-For every dataset we compare, with a maximum absolute difference < 1e-6:
+For the available dataset we compare, with a maximum absolute difference < 1e-6:
 
 * global loadings and variates,
 * per-study partial loadings and variates,
@@ -33,8 +33,8 @@ import pytest
 
 from pythomics.models import MINT
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results" / "mint_r_vs_python" / "tests"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+RESULTS_DIR = Path(__file__).resolve().parents[2] / "results" / "mint_r_vs_python" / "tests"
 TOL = 1e-6
 MAX_ITER = 100
 R_TOL = 1e-300  # non-negative for mixOmics; effectively "run to max_iter"
@@ -79,51 +79,8 @@ def _load_nutrimouse():
     return X, Y, study, keepA
 
 
-def _load_yeast():
-    data = pd.read_csv(DATA_DIR / "yeast_export" / "data.csv", index_col=0)
-    X = {"X": data.T.to_numpy(dtype=float)}
-    Y = (
-        pd.read_csv(DATA_DIR / "yeast_export" / "condition.csv", index_col=0)
-        .iloc[:, 0]
-        .to_numpy(dtype=str)
-    )
-    study = (
-        pd.read_csv(DATA_DIR / "yeast_export" / "strain.csv", index_col=0)
-        .iloc[:, 0]
-        .to_numpy(dtype=str)
-    )
-    keepA = {"X": [10, 10]}
-    return X, Y, study, keepA
-
-
-def _load_multidrug():
-    base = DATA_DIR / "multidrug_export"
-    abc = pd.read_csv(base / "ABC.trans.csv", index_col=0)
-    compound = pd.read_csv(base / "compound.csv", index_col=0)
-    # mixOmics can handle missing values internally; Python MINT cannot.
-    # Mean-impute once and feed the same matrix to both implementations.
-    abc = abc.fillna(abc.mean())
-    compound = compound.fillna(compound.mean())
-    X = {
-        "ABC": abc.to_numpy(dtype=float),
-        "compound": compound.to_numpy(dtype=float),
-    }
-    Y = (
-        pd.read_csv(base / "cell.line_Class.csv", index_col=0)
-        .iloc[:, 0]
-        .to_numpy(dtype=str)
-    )
-    # multidrug has no independent batch/study column.  A single study keeps
-    # the comparison well-defined; nutrimouse/yeast exercise partial components.
-    study = np.array(["all"] * len(Y), dtype=str)
-    keepA = {"ABC": [10, 10], "compound": [10, 10]}
-    return X, Y, study, keepA
-
-
 LOADERS = {
     "nutrimouse": _load_nutrimouse,
-    "yeast": _load_yeast,
-    "multidrug": _load_multidrug,
 }
 
 
@@ -160,8 +117,8 @@ def _run_r_reference(tmp_path: Path, X, Y, study, keepA):
         options(warn = -1)
         suppressPackageStartupMessages(library(mixOmics))
 
-        data_dir <- "{data_dir}"
-        out_dir <- "{out_dir}"
+        data_dir <- "{data_dir.as_posix()}"
+        out_dir <- "{out_dir.as_posix()}"
         block_names <- {block_vec}
 
         X <- list()

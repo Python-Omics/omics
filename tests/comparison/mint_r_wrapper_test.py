@@ -6,7 +6,7 @@ available. The parity test against the pure-Python ``MINT`` uses the
 ``nutrimouse.csv`` file when present and is skipped otherwise.
 
 Execution:
-    python -m pytest -s tests/mint_r_wrapper_test.py
+    python -m pytest -s tests/comparison/mint_r_wrapper_test.py
 """
 
 import shutil
@@ -97,7 +97,7 @@ def test_continuous_response(synthetic_data):
 
 
 def test_wrapper_matches_python_on_nutrimouse():
-    csv = Path(__file__).resolve().parents[1] / "nutrimouse.csv"
+    csv = Path(__file__).resolve().parents[2] / "data" / "nutrimouse.csv"
     if not csv.exists():
         pytest.skip("nutrimouse.csv not available")
 

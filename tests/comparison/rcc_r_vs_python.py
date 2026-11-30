@@ -20,9 +20,7 @@ import pandas as pd
 
 def _find_project_root() -> Path:
     here = Path(__file__).resolve().parent
-    if (here / "pythomics").is_dir():
-        return here
-    for candidate in [Path.cwd().resolve(), *Path.cwd().resolve().parents]:
+    for candidate in [here, *here.parents, Path.cwd().resolve(), *Path.cwd().resolve().parents]:
         if (candidate / "pythomics").is_dir():
             return candidate
     raise RuntimeError("No se encontró la raíz del repo (pythomics/).")

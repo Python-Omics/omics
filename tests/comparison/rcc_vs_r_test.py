@@ -1,7 +1,7 @@
 """Comparación de ``rcc`` contra R/mixOmics.
 
 Por defecto se usan los números generados por
-``tests/r_reference/generate_rcc_fixtures.R``. Los tests marcados con
+``tests/comparison/r_reference/generate_rcc_fixtures.R``. Los tests marcados con
 ``r_oracle`` comparan en vivo con R (rpy2 + mixOmics).
 """
 
