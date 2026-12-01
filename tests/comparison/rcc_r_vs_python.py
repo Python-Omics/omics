@@ -7,7 +7,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Comparación RCC y tune.rcc: R (mixOmics) vs Python (pythomics)."""
+"""RCC and tune.rcc comparison: R (mixOmics) vs Python (pythomics)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def _find_project_root() -> Path:
     for candidate in [here, *here.parents, Path.cwd().resolve(), *Path.cwd().resolve().parents]:
         if (candidate / "pythomics").is_dir():
             return candidate
-    raise RuntimeError("No se encontró la raíz del repo (pythomics/).")
+    raise RuntimeError("Could not find the repository root (pythomics/).")
 
 
 ROOT = _find_project_root()
@@ -67,7 +67,7 @@ def r_mixomics_version() -> str:
         )
         return proc.stdout.strip()
     except Exception as exc:
-        return f"no disponible ({exc})"
+        return f"unavailable ({exc})"
 
 
 def _run_r(code: str, workdir: Path, name: str) -> None:
@@ -79,7 +79,7 @@ def _run_r(code: str, workdir: Path, name: str) -> None:
         text=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"R falló en {name}:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"R failed in {name}:\n{proc.stdout}\n{proc.stderr}")
 
 
 def _as_matrix(path: Path) -> np.ndarray:
@@ -112,7 +112,7 @@ def load_datasets(names=DEFAULT_DATASETS) -> dict[str, tuple[np.ndarray, np.ndar
         datasets = {}
         for name in names:
             if name not in {"linnerud", "nutrimouse"}:
-                raise ValueError(f"Dataset no soportado: {name}")
+                raise ValueError(f"Unsupported dataset: {name}")
             datasets[name] = (
                 _as_matrix(data_dir / f"{name}_X.csv"),
                 _as_matrix(data_dir / f"{name}_Y.csv"),
@@ -375,14 +375,14 @@ def _save_rcc_metric_plot(metrics: pd.DataFrame, out_dir: Path) -> Path:
         ax.bar(x + (k - 2) * width, values, width, label=column)
     ax.set_yscale("log")
     ax.set_xticks(x, labels, rotation=30, ha="right")
-    ax.set_ylabel("máx |R - Python| (escala log)")
-    ax.set_title("RCC: diferencias máximas por caso")
+    ax.set_ylabel("max |R - Python| (log scale)")
+    ax.set_title("RCC: maximum differences per case")
     ax.axhline(
         RCC_TOL,
         color="crimson",
         ls="--",
         lw=1.2,
-        label=f"tolerancia = {RCC_TOL:g}",
+        label=f"tolerance = {RCC_TOL:g}",
     )
     ax.legend(ncol=2, fontsize=8)
     fig.tight_layout()
@@ -422,8 +422,8 @@ def _save_rcc_variate_plot(metrics: pd.DataFrame, details, out_dir: Path) -> Pat
             low = min(reference.min(), candidate.min())
             high = max(reference.max(), candidate.max())
             ax.plot([low, high], [low, high], color="gray", ls="--", lw=1)
-            ax.set_title(f"{dataset} {detail['case']} — variates {block}")
-            ax.set_xlabel("R (signo alineado)")
+            ax.set_title(f"{dataset} {detail['case']} - variates {block}")
+            ax.set_xlabel("R (aligned sign)")
             ax.set_ylabel("Python")
             ax.legend()
     fig.tight_layout()
@@ -469,7 +469,7 @@ def _save_tune_heatmaps(tune_cells: pd.DataFrame, out_dir: Path) -> Path:
             ax.set_xlabel("lambda2")
             ax.set_ylabel("lambda1")
             suffix = f" (tol={TUNE_TOL:g})" if title == "Python - R" else ""
-            ax.set_title(f"{dataset} — {title}{suffix}")
+            ax.set_title(f"{dataset} - {title}{suffix}")
             fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
             if title == "Python - R":
                 for i in range(len(grid)):
@@ -504,7 +504,7 @@ def _save_tune_scatter(tune_cells: pd.DataFrame, out_dir: Path) -> Path:
             [low + TUNE_TOL, high + TUNE_TOL],
             color="gray",
             alpha=0.25,
-            label=f"tolerancia ±{TUNE_TOL:g}",
+            label=f"tolerance ±{TUNE_TOL:g}",
         )
         ax.text(
             0.03,
@@ -518,9 +518,9 @@ def _save_tune_scatter(tune_cells: pd.DataFrame, out_dir: Path) -> Path:
         worst = data.loc[data["abs_diff"].idxmax()]
         ax.scatter(
             [worst["r_score"]], [worst["py_score"]], marker="x", s=180,
-            color="crimson", linewidths=2, label=f"máx |diff|={worst['abs_diff']:.1e}",
+            color="crimson", linewidths=2, label=f"max |diff|={worst['abs_diff']:.1e}",
         )
-        ax.set_title(f"tune.rcc — {dataset}")
+        ax.set_title(f"tune.rcc - {dataset}")
         ax.set_xlabel("score R")
         ax.set_ylabel("score Python")
         ax.legend()
@@ -571,7 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         default=str(ROOT / "results" / "rcc_r_vs_python"),
-        help="Directorio de salida.",
+        help="Output directory.",
     )
     parser.add_argument(
         "--datasets",
@@ -594,7 +594,7 @@ def main(argv=None) -> int:
     print(result["rcc_metrics"].round(12).to_string(index=False))
     print("\nTune:")
     print(result["tune_summary"].round(12).to_string(index=False))
-    print("\nGuardado en:", args.output_dir)
+    print("\nSaved to:", args.output_dir)
     return 0
 
 

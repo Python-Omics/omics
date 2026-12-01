@@ -140,11 +140,11 @@ def _nutrimouse_live_r():
 
 @pytest.mark.r_oracle
 def test_rpy2_nutrimouse_loo_if_available():
-    """Comparación en vivo con R; la celda (0,0) se cubre con xfail abajo."""
+    """Live comparison against R; cell (0, 0) is covered by the xfail below."""
     result, r_mat = _nutrimouse_live_r()
     np.testing.assert_allclose(result.grid1, [0.001, 0.25075, 0.5005, 0.75025, 1.0])
     np.testing.assert_allclose(result.opt_lambda1, 0.25075)
-    # A1: solo la celda (0.001, 0.001) cambia por el signo de un pliegue.
+    # A1: only the (0.001, 0.001) cell changes because of one fold's sign.
     deterministic = np.ones(result.mat.shape, dtype=bool)
     deterministic[0, 0] = False
     np.testing.assert_allclose(result.mat[deterministic], r_mat[deterministic], atol=1e-6)
@@ -152,8 +152,8 @@ def test_rpy2_nutrimouse_loo_if_available():
 
 @pytest.mark.r_oracle
 @pytest.mark.xfail(strict=True, reason=(
-    "A1: LAPACK/R y NumPy eligen signos distintos en el pliegue 40; Mfold "
-    "concatena scores sin centrar, por lo que la media global depende del signo"
+    "A1: LAPACK/R and NumPy pick different signs in fold 40; Mfold "
+    "concatenates uncentered scores, so the global mean depends on the sign"
 ))
 def test_rpy2_nutrimouse_loo_cell_00_if_available():
     result, r_mat = _nutrimouse_live_r()

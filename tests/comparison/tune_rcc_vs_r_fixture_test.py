@@ -6,7 +6,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Verificación de ``tune_rcc`` contra R/mixOmics (A1-A4, A5)."""
+"""Verification of ``tune_rcc`` against R/mixOmics (A1-A4, A5)."""
 
 import importlib
 import json
@@ -63,8 +63,8 @@ def test_tune_loo_linnerud_matches_r_fixture(linn_tuned):
     [
         pytest.param(0, 0, marks=pytest.mark.xfail(
             strict=True,
-            reason="A1: LAPACK elige un signo distinto en el pliegue 40; "
-                   "el valor por defecto conserva el signo de NumPy, no el de R",
+            reason="A1: LAPACK picks a different sign in fold 40; "
+                   "the default keeps NumPy's sign, not R's",
         )),
         *[(i, j) for i in range(5) for j in range(5) if (i, j) != (0, 0)],
     ],
@@ -176,7 +176,7 @@ def _r_bridge():
     R = ro.r
     R("suppressPackageStartupMessages(library(mixOmics))")
     if not bool(R("isTRUE(requireNamespace('mixOmics', quietly=TRUE))")):
-        pytest.skip("mixOmics no disponible")
+        pytest.skip("mixOmics not available")
 
     def rmat(a):
         a = np.asarray(a, dtype=float)

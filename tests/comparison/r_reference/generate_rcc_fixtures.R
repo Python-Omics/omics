@@ -1,7 +1,7 @@
 suppressPackageStartupMessages(library(mixOmics))
 
-# Genera tests/r_reference/rcc_fixtures.json con números calculados por R.
-# Uso: Rscript tests/r_reference/generate_rcc_fixtures.R [ruta_salida.json]
+# Generates tests/comparison/r_reference/rcc_fixtures.json with numbers computed by R.
+# Usage: Rscript tests/comparison/r_reference/generate_rcc_fixtures.R [output_path.json]
 
 args <- commandArgs(trailingOnly = TRUE)
 output <- if (length(args) >= 1) args[[1]] else file.path(
@@ -28,8 +28,8 @@ rcc_fixture <- function(X, Y, ncomp, method = "ridge", lambda1 = 0, lambda2 = 0)
   )
 }
 
-# Mfold con la misma convención de signo que tune_rcc(normalize_sign=True):
-# la componente de mayor |xcoef| es positiva en cada pliegue.
+# Mfold with the same sign convention as tune_rcc(normalize_sign=True):
+# the component with the largest |xcoef| is positive in each fold.
 MfoldNormalized <- function(X, Y, lambda1, lambda2, folds) {
   X <- as.matrix(X); Y <- as.matrix(Y)
   M <- length(folds); n <- nrow(X)
