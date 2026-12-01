@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class TuneRCCResult:
-    """Result of :func:'tune_rcc', mirroring the R "tune.rcc" object.
+    """Result of :func:`tune_rcc`, mirroring the R "tune.rcc" object.
 
     "mat[i, j]" is the CV score for "(grid1[i], grid2[j])", matching R's
     "matrix(cv.score, nrow=length(grid1))" column-major fill.
@@ -40,6 +40,30 @@ class TuneRCCResult:
     grid2: np.ndarray
     mat: np.ndarray
     call: dict
+
+    def print(self):
+        lines = [
+            "Call:",
+            f"tune_rcc(validation={self.call.get('validation')!r}, n_jobs={self.call.get('n_jobs')})",
+            "",
+            f"Optimal lambda1: {self.opt_lambda1}",
+            f"Optimal lambda2: {self.opt_lambda2}",
+            f"Optimal CV score: {self.opt_score}",
+        ]
+        text = "\n".join(lines)
+        print(text)
+        return text
+
+    def summary(self):
+        return {
+            "opt_lambda1": float(self.opt_lambda1),
+            "opt_lambda2": float(self.opt_lambda2),
+            "opt_score": float(self.opt_score),
+            "grid1": np.asarray(self.grid1),
+            "grid2": np.asarray(self.grid2),
+            "mat": np.asarray(self.mat),
+            "call": dict(self.call),
+        }
 
 
 def _validate_matrix(M, name):

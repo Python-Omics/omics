@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class RCCResult:
-    """Result of :func:'rcc', mirroring the R "rcc" S3 object.
+    """Result of :func:`rcc`, mirroring the R "rcc" S3 object.
 
     The flat fields preserve the original Python API. "X", "Y",
     "sample_names" and the read-only properties expose the equivalent of R's
@@ -56,6 +56,7 @@ class RCCResult:
     Y: Any = None
     sample_names: list = field(default_factory=list)
     cor_named: Any = None
+    call: dict = field(default_factory=dict)
 
     @property
     def loadings(self):
@@ -76,6 +77,65 @@ class RCCResult:
     def prop_expl_var(self):
         """dict: R-style "result$prop_expl_var" ("{"X": ..., "Y": ...}")."""
         return {"X": self.prop_expl_var_x, "Y": self.prop_expl_var_y}
+
+    @property
+    def names(self):
+        """dict: R-style "result$names" (sample/colnames/X/Y)."""
+        return {
+            "sample": self.sample_names,
+            "colnames": {"X": self.x_names, "Y": self.y_names},
+            "X": self.x_names,
+            "Y": self.y_names,
+        }
+
+    def print(self):
+        """Print a compact RCC summary, analogous to R `print.rcc`."""
+        from pythomics.models.rcc_methods import print_rcc
+
+        return print_rcc(self)
+
+    def summary(self, cutoff=None, digits=4, what=None):
+        """Return RCC summary, analogous to R `summary.rcc`."""
+        from pythomics.models.rcc_methods import summary_rcc
+
+        return summary_rcc(self, cutoff=cutoff, digits=digits, what=what)
+
+    def plot(self, type="barplot", **kwargs):
+        """Plot canonical correlations, analogous to R `plot.rcc`."""
+        from pythomics.models.rcc_methods import plot_rcc
+
+        return plot_rcc(self, type=type, **kwargs)
+
+    def plot_indiv(self, **kwargs):
+        """Sample plot analogous to R `plotIndiv.rcc`."""
+        from pythomics.models.rcc_methods import plot_indiv_rcc
+
+        return plot_indiv_rcc(self, **kwargs)
+
+    def plotIndiv(self, **kwargs):
+        return self.plot_indiv(**kwargs)
+
+    def plot_var(self, **kwargs):
+        """Variable plot analogous to R `plotVar.rcc`."""
+        from pythomics.models.rcc_methods import plot_var_rcc
+
+        return plot_var_rcc(self, **kwargs)
+
+    def plotVar(self, **kwargs):
+        return self.plot_var(**kwargs)
+
+    def plot_loadings(self, **kwargs):
+        """Alias for plot_var, analogous to R `plotLoadings` usage patterns."""
+        return self.plot_var(**kwargs)
+
+    def plotLoadings(self, **kwargs):
+        return self.plot_loadings(**kwargs)
+
+    def cim(self, **kwargs):
+        """Clustered image map analogous to R `cim.rcc`."""
+        from pythomics.models.rcc_methods import cim_rcc
+
+        return cim_rcc(self, **kwargs)
 
 
 def _check_matrix(M, name, allow_nan=True):
@@ -269,7 +329,7 @@ def rcc(X, Y, ncomp=2, method="ridge", lambda1=0.0, lambda2=0.0):
     )
     logger.info("rcc completed.")
 
-    return RCCResult(
+    result = RCCResult(
         cor=cor,
         xcoef=xcoef,
         ycoef=ycoef,
@@ -289,4 +349,11 @@ def rcc(X, Y, ncomp=2, method="ridge", lambda1=0.0, lambda2=0.0):
         cor_named=pd.Series(
             cor, index=[str(i + 1) for i in range(len(cor))], name="cor"
         ),
+        call={
+            "ncomp": ncomp,
+            "method": method,
+            "lambda1": float(lambda1),
+            "lambda2": float(lambda2),
+        },
     )
+    return result
