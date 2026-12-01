@@ -1,0 +1,36 @@
+pythomics NOTICE
+
+pythomics is a Python translation / derivative work of mixOmics.
+
+Upstream project: mixOmics
+Repository: https://github.com/mixOmics-org/mixOmics
+Reference commit (HEAD at time of audit): b46a71a431d95435da6578ea4652b5e7dec69132
+Upstream declared license: AGPL-3.0-only (see mixOmics DESCRIPTION, LICENSE.md, and SPDX headers in R source files)
+
+pythomics is distributed under the GNU Affero General Public License version 3 only (AGPL-3.0-only).
+See the LICENSE file for the full license text.
+
+Recommended citation for mixOmics (from mixOmics inst/CITATION / CITATION.cff):
+
+Rohart F, Gautier B, Singh A, Lê Cao K-A (2017)
+mixOmics: An R package for 'omics feature selection and multiple data integration.
+PLoS Comput Biol 13(11): e1005752. https://doi.org/10.1371/journal.pcbi.1005752
+
+BibTeX (from mixOmics inst/CITATION):
+@Article{,
+  title = {mixOmics: An R package for 'omics feature selection and multiple data integration},
+  author = {Florian Rohart and Benoit Gautier and Amrit Singh and Kim-Anh Le Cao},
+  journal = {PLOS Computational Biology},
+  year = {2017},
+  volume = {13},
+  number = {11},
+  pages = {e1005752},
+  doi = {10.1371/journal.pcbi.1005752},
+}
+
+Datasets/fixtures derived from mixOmics:
+- tests/comparison/r_reference/rcc_fixtures.json and generation script tests/comparison/r_reference/generate_rcc_fixtures.R: generated using mixOmics as reference/oracle; upstream mixOmics is AGPL-3.0-only.
+- Any packaged/embedded datasets derived from mixOmics data (e.g. linnerud, nutrimouse) should be attributed to mixOmics and distributed under compatible terms; verify upstream per-dataset licensing before packaging. No mixOmics .rda data files are currently packaged in pythomics; data/ is gitignored and local.
+
+Runtime wrappers:
+- DIABLOWrapper and MINTRWrapper invoke the R package mixOmics at runtime via rpy2/Rscript. rpy2 is GPL-2.0-or-later (PyPI metadata). The R mixOmics package is AGPL-3.0-only. This notice documents the runtime relationship; it does not provide a legal determination of linking/invocation classification.

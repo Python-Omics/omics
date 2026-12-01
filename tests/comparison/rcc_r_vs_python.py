@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# This file is part of pythomics, a Python port of mixOmics.
+#
+# pythomics is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Comparación RCC y tune.rcc: R (mixOmics) vs Python (pythomics)."""
 
 from __future__ import annotations

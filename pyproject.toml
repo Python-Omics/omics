@@ -3,7 +3,8 @@ name = "pythomics"
 version = "0.1.0a1"
 description = "Port of mixOmics (R/Bioconductor) to Python — multivariate methods for multi-omics integration"
 readme = "README.md"
-license = { text = "GPL-3.0-or-later" }
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [
     { name = "Pythomics Group 02 - UdeC" },
 ]
