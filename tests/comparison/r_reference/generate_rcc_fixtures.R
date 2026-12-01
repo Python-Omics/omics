@@ -103,9 +103,10 @@ nan_score <- mixOmics:::Mfold(nan_X, nan_Y, 0.5, 0.5, nan_folds)
 si <- sessionInfo()
 fixture <- list(
   meta = list(
-    generator = "tests/r_reference/generate_rcc_fixtures.R",
+    generator = "tests/comparison/r_reference/generate_rcc_fixtures.R",
     r_version = si$R.version$version.string,
     mixomics_version = as.character(packageVersion("mixOmics")),
+    mixomics_commit = "b46a71a431d95435da6578ea4652b5e7dec69132",
     r_platform = si$platform,
     matrix_products = "default",
     lapack_version = sub(".*LAPACK version ([0-9.]+).*", "\\1",

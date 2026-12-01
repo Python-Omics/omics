@@ -74,7 +74,10 @@ pytestmark = pytest.mark.skipif(
 # Dataset loaders
 # ---------------------------------------------------------------------------
 def _load_nutrimouse():
-    df = pd.read_csv(DATA_DIR / "nutrimouse.csv")
+    path = DATA_DIR / "nutrimouse.csv"
+    if not path.exists():
+        pytest.skip(f"Dataset not available: {path}")
+    df = pd.read_csv(path)
     gene_cols = [c for c in df.columns if c.startswith("gene.")]
     lipid_cols = [c for c in df.columns if c.startswith("lipid.")]
     X = {
