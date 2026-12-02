@@ -11,7 +11,11 @@ pythomics:
 
 """
 import logging
+from importlib.metadata import PackageNotFoundError, version
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
-__version__ = "0.0.0.0.0.0.1"
+try:
+    __version__ = version("pythomics")
+except PackageNotFoundError:
+    __version__ = "0.1.0a1"

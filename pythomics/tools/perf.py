@@ -7,20 +7,49 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 import inspect
+import logging
+import warnings
 
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
-import logging
 
 logger = logging.getLogger(__name__)
 
 
 class Perf:
+    """Evaluate a classifier with repeated stratified K-fold cross-validation.
+
+    ``dist`` is accepted for compatibility with R ``perf`` but is not used by
+    :meth:`evaluate`; passing a non-default value emits a ``RuntimeWarning``.
+    """
+
     def __init__(self, model_class, model_params, folds=5, nrepeat=10, dist='centroids.dist'):
+        """Store the model factory and cross-validation settings.
+
+        Parameters
+        ----------
+        model_class : type
+            Class instantiated with ``model_params`` in each fold.
+        model_params : dict
+            Keyword arguments passed to ``model_class``.
+        folds : int, default=5
+            Number of stratified folds.
+        nrepeat : int, default=10
+            Number of repeated cross-validation runs.
+        dist : str, default='centroids.dist'
+            Retained for R compatibility; currently unused.
+        """
         self.model_class = model_class
         self.model_params = model_params
         self.folds = folds
         self.nrepeat = nrepeat
+        if dist != 'centroids.dist':
+            warnings.warn(
+                "'dist' is stored but not used by Perf.evaluate; "
+                "prediction distances are not implemented.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         self.dist = dist
 
     def evaluate(self, X, y):

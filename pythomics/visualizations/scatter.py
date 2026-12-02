@@ -12,7 +12,6 @@ scatter plot implementation
 ...
 """
 import pandas as pd
-from scipy.stats import alpha
 import seaborn as sns
 import matplotlib.pyplot as plt
 import logging

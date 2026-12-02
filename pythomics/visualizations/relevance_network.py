@@ -23,15 +23,9 @@ import matplotlib.lines as mlines
 import networkx as nx
 import logging
 
-logger = logging.getLogger(__name__)
+from pythomics.visualizations._utils import get_cross_corr
 
-def get_cross_corr(X, T):
-    """
-    Calculates Pearson correlation between the columns of X and the columns of T
-    """
-    X_std = (X - X.mean(axis=0)) / (X.std(axis=0) + 1e-8)
-    T_std = (T - T.mean(axis=0)) / (T.std(axis=0) + 1e-8)
-    return (X_std.T @ T_std) / X.shape[0]
+logger = logging.getLogger(__name__)
 
 def plot_network(
     model,
