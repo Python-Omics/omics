@@ -14,8 +14,93 @@ explained variance estimation, and shrinkage covariance estimations matching
 the internal operations of the mixOmics R package.
 """
 
+import logging
+
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+
+def cor_pairwise(A, B=None):
+    """Pearson correlations computed pairwise-complete.
+
+    Python equivalent of R ``cor(A, B, use = "pairwise")`` (and of
+    ``cor(A, use = "pairwise")`` when ``B`` is ``None``). Each pair of columns
+    uses only the rows where both entries are observed; the subset mean and
+    standard deviation (ddof=1) are recomputed for that pair. A zero-variance
+    subset yields ``NaN``, matching R's ``NA`` (R additionally emits a warning;
+    this function logs one via :mod:`logging`). Unlike the old ``_safe_corr``,
+    no division by the sample size is applied and NaNs are not imputed with
+    zero after centring.
+
+    Parameters
+    ----------
+    A : array-like, shape (n_samples, n_features_a)
+        First matrix.
+    B : array-like, shape (n_samples, n_features_b), optional
+        Second matrix. When omitted, the auto-correlation of ``A`` is returned.
+
+    Returns
+    -------
+    numpy.ndarray, shape (n_features_a, n_features_b)
+        Pairwise-complete Pearson correlations.
+
+    Raises
+    ------
+    ValueError
+        If the inputs are not 2-D matrices with the same number of rows.
+    """
+    A = np.asarray(A, dtype=float)
+    symmetric = B is None
+    B = A if symmetric else np.asarray(B, dtype=float)
+    if A.ndim != 2 or B.ndim != 2:
+        raise ValueError("'A' and 'B' must be 2-D matrices.")
+    n, p = A.shape
+    if B.shape[0] != n:
+        raise ValueError("'A' and 'B' must have the same number of rows.")
+    q = B.shape[1]
+
+    if not np.any(np.isnan(A)) and not np.any(np.isnan(B)):
+        Ac = A - A.mean(axis=0, keepdims=True)
+        Bc = B - B.mean(axis=0, keepdims=True)
+        denom = np.sqrt(
+            np.sum(Ac ** 2, axis=0)[:, None] * np.sum(Bc ** 2, axis=0)[None, :]
+        )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            C = (Ac.T @ Bc) / denom
+        C[(denom == 0) | np.isnan(denom)] = np.nan
+        if np.any(np.isnan(C)):
+            logger.warning("the standard deviation is zero: correlation is NaN")
+        return C
+
+    C = np.empty((p, q), dtype=float)
+    mask_a = ~np.isnan(A)
+    mask_b = ~np.isnan(B)
+    zero_variance = False
+    for i in range(p):
+        for j in range(q):
+            if symmetric and j < i:
+                C[i, j] = C[j, i]
+                continue
+            m = mask_a[:, i] & mask_b[:, j]
+            a = A[m, i]
+            b = B[m, j]
+            if a.size < 2:
+                C[i, j] = np.nan
+                zero_variance = True
+                continue
+            a = a - a.mean()
+            b = b - b.mean()
+            denom = np.sqrt(np.sum(a ** 2) * np.sum(b ** 2))
+            if denom == 0:
+                C[i, j] = np.nan
+                zero_variance = True
+            else:
+                C[i, j] = (a @ b) / denom
+    if zero_variance:
+        logger.warning("the standard deviation is zero: correlation is NaN")
+    return C
 
 
 def cov_pairwise(A, B=None):

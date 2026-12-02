@@ -20,6 +20,20 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from pythomics.models.rcc_methods import (
+    cim_rcc,
+    cim_rcc_matrix,
+    format_rcc,
+    indiv_coordinates_rcc,
+    loadings_rcc,
+    plot_indiv_rcc,
+    plot_loadings_rcc,
+    plot_rcc,
+    plot_var_rcc,
+    print_rcc,
+    summary_rcc,
+    var_coordinates_rcc,
+)
 from pythomics.models.rcc_utilities import (
     cov_pairwise,
     cov_shrink,
@@ -88,28 +102,24 @@ class RCCResult:
             "Y": self.y_names,
         }
 
-    def print(self):
-        """Print a compact RCC summary, analogous to R `print.rcc`."""
-        from pythomics.models.rcc_methods import print_rcc
+    def __str__(self) -> str:
+        """Return R `print.rcc` text without side effects."""
+        return format_rcc(self)
 
+    def print(self):
+        """Print and return R `print.rcc` text."""
         return print_rcc(self)
 
     def summary(self, cutoff=None, digits=4, what=None):
-        """Return RCC summary, analogous to R `summary.rcc`."""
-        from pythomics.models.rcc_methods import summary_rcc
-
+        """Return R `summary.rcc` text data without printing it."""
         return summary_rcc(self, cutoff=cutoff, digits=digits, what=what)
 
     def plot(self, type="barplot", **kwargs):
         """Plot canonical correlations, analogous to R `plot.rcc`."""
-        from pythomics.models.rcc_methods import plot_rcc
-
         return plot_rcc(self, type=type, **kwargs)
 
     def plot_indiv(self, **kwargs):
         """Sample plot analogous to R `plotIndiv.rcc`."""
-        from pythomics.models.rcc_methods import plot_indiv_rcc
-
         return plot_indiv_rcc(self, **kwargs)
 
     def plotIndiv(self, **kwargs):
@@ -117,24 +127,36 @@ class RCCResult:
 
     def plot_var(self, **kwargs):
         """Variable plot analogous to R `plotVar.rcc`."""
-        from pythomics.models.rcc_methods import plot_var_rcc
-
         return plot_var_rcc(self, **kwargs)
 
     def plotVar(self, **kwargs):
         return self.plot_var(**kwargs)
 
+    def loadings_rcc(self, block="X", comp=1, ndisplay=None):
+        """Return loadings ordered by decreasing absolute value, as R does."""
+        return loadings_rcc(self, block=block, comp=comp, ndisplay=ndisplay)
+
+    def variable_coordinates(self, comp=(1, 2)):
+        """Return R `plotVar.rcc` coordinates without plotting."""
+        return var_coordinates_rcc(self, comp=comp)
+
+    def individual_coordinates(self, comp=(1, 2), rep_space="multi"):
+        """Return R `plotIndiv.rcc` coordinates without plotting."""
+        return indiv_coordinates_rcc(self, comp=comp, rep_space=rep_space)
+
+    def cim_matrix(self, comp=None, mapping="XY", cutoff=0.0):
+        """Return R `cim.rcc` matrix without plotting."""
+        return cim_rcc_matrix(self, comp=comp, mapping=mapping, cutoff=cutoff)
+
     def plot_loadings(self, **kwargs):
-        """Alias for plot_var, analogous to R `plotLoadings` usage patterns."""
-        return self.plot_var(**kwargs)
+        """Draw ordered loading bars, analogous to R `plotLoadings.rcc`."""
+        return plot_loadings_rcc(self, **kwargs)
 
     def plotLoadings(self, **kwargs):
         return self.plot_loadings(**kwargs)
 
     def cim(self, **kwargs):
         """Clustered image map analogous to R `cim.rcc`."""
-        from pythomics.models.rcc_methods import cim_rcc
-
         return cim_rcc(self, **kwargs)
 
 
