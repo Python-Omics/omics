@@ -24,8 +24,39 @@ difference of `0.0` outside `meta`.
 | C3 · Windows spawn | No failure observed | `no_guard.py` finished correctly with loky and 2 PIDs; the `if __name__ == "__main__":` recommendation is documented, not a bug. |
 | C4 · BLAS threads | No degradation | Main process: OpenBLAS with 8 threads; workers: 4 each with `n_jobs=2`. |
 
+## Defectos corregidos en esta iteración (D1-D8)
+
+| ID | Defecto / causa raíz | Medida antes de corregir | Cobertura |
+| --- | --- | --- | --- |
+| D1 | `_safe_corr` dividía por `n` en vez de usar la normalización de Pearson; con `n=30` devolvía `1/30`. | Matriz 3x2 con `0.03333333` donde R/`np.corrcoef` dan `1.0` (ratio `1/30`). | `test_cor_pairwise_matches_numpy_and_handles_nan`, fixtures `cor_pairwise`. |
+| D2 | `summary_rcc` imprimía, no lanzaba el error de cutoff alto, calculaba mal comunalidades/redundancia y devolvía `Rd` como escalar. | `Cm.X own` primera fila `[0.00132292, 0.00146226]` vs R `[0.85646266, 2.26272919]`; `Cm.X opp` `[0.00132292, 0.00146226]` vs R `[0.33563703, 0.33785134]`; `Rd.X own` `0.0010257898` vs R `[0.41031593, 0.41031593]`; cutoff `0.99` no erraba. | Tests de summary fixture/live; error exacto `"Cutoff value very high ..."`. |
+| D3 | `cim_rcc` promediaba componentes y no reproducía `cor(X,bisect) @ t(cor(Y,bisect))`; `comp` no aceptaba todas las formas de R. | Primera celda `cim(comp=2)` `-0.0004548182` frente a la referencia R; el promedio cambiaba la escala. | `test_cim_matrix_matches_r`, `test_cim_cutoff_mapping_and_error_match_r`. |
+| D4 | `plot_var_rcc` usaba `cor(X, variate_X)` en vez de `cor(X, orthogonalised(variates_X+variates_Y))`; el cutoff usaba `AND` en vez de `OR`. | Primera coordenada X no coincidía; referencia R `(x,y)=(-0.6894882601,-0.1809787049)`. | `test_plot_var_coordinates_match_r`, `test_plot_var_high_cutoff_raises_r_message`. |
+| D5 | El variate XY se construía como `(vx[:,0], vy[:,1])` en vez de `(vx+vy)/2`. | `|corr|` con la referencia R `0.865578`; con la fórmula correcta `1.000000`. | `test_plot_indiv_coordinates_match_r` para `"XY-variate"`. |
+| D6 | `plot_indiv_rcc` no reproducía el default `"multi"` de R, las etiquetas de bloque ni la semántica de los cuatro `rep_space`. | El panel único/etiquetas no coincidían con `plotIndiv.rcc`; `multi` no era el default. | Fixtures de los cuatro `rep_space`, test de `ax` con `multi`. |
+| D7 | `plot_loadings`/`plotLoadings` eran alias de `plot_var`; R no tiene `selectVar.rcc` y su `plotLoadings.rcc` falla en 6.39.0. | `r.plot_loadings` dibujaba variables, no cargas; `plotLoadings(r, comp=1, block="X")` en R emitía `no applicable method for 'selectVar' ... class "rcc"`. | `test_loadings_match_r`, `test_loadings_are_sorted_and_respect_ndisplay`; fixture `notes.plotLoadings_rcc_error`. |
+| D8 | `plot_rcc` no usaba el vector completo de correlaciones ni validaba `type`/`scree_type`; faltaban validaciones de `mapping`, `comp` y prefijos únicos. | Tipos inválidos y `scree_type` no erraban; `mapping`/`comp` inválidos no seguían los mensajes de R. | `test_plot_rcc_validates_arguments`, `test_cim_matrix_legacy_comp_and_validation`, `test_summary_accepts_unique_prefix_and_rejects_ambiguous_input`. |
+
 ## Applied changes
 
+- `pythomics/models/rcc_utilities.py`: added pairwise-complete
+  `cor_pairwise()` (R `cor(..., use="pairwise")`) and kept `_safe_corr` as a
+  compatibility alias.
+- `pythomics/models/rcc_methods.py`: rewrote summary/cim/plotVar/plotIndiv/
+  plot/loadings helpers; removed printing from computations; added pure
+  coordinate/matrix helpers and R-style validation/messages.
+- `pythomics/models/rcc.py`: `RCCResult` delegates to the corrected helpers,
+  adds `__str__`, `loadings_rcc()`, `variable_coordinates()`,
+  `individual_coordinates()` and `cim_matrix()`, and no longer aliases
+  `plot_loadings` to `plot_var`.
+- `tests/comparison/r_reference/generate_rcc_fixtures.R` and
+  `rcc_fixtures.json`: added `methods` fixtures (summary, cim, plotVar,
+  plotIndiv, loadings, R bug notes) and `cor_pairwise` NaN/zero-variance cases
+  without changing previous fields (verified diff `0.0` outside new keys).
+- `tests/comparison/rcc_methods_vs_r_fixture_test.py` and
+  `tests/comparison/rcc_methods_vs_r_test.py`: new fixture-based (no R) and live
+  `r_oracle` tests; `tests/rcc_methods_test.py` extended with pure/error/API
+  cases.
 - `pythomics/tools/tune_rcc.py`: interleaved split, `folds_list` (0-based, with
   priority), R-style local NaN mutation, optional `normalize_sign` and a clear
   error when all scores are NaN. Previous defaults kept intact.
@@ -48,17 +79,24 @@ difference of `0.0` outside `meta`.
 | --- | --- | --- |
 | P1 | Done | `docs/rcc.md` rewritten with `docs/mint.md`-style sections (installation, quick start, signature, hyperparameters, attributes, methods, algorithm, compatibility, limitations, errors, references); `docs/rcc_verification_report.md` versioned. |
 | P2 | Done | mixOmics `b46a71a431d95435da6578ea4652b5e7dec69132` installed and verified by R/rpy2; fixtures regenerated with `mixomics_commit` in `meta`; numerical diff vs 6.36.0 fixtures = `0.0`. |
-| P3 | Partial | `mint_r_vs_python_datasets_test.py` calls `pytest.skip` when the dataset is missing; full validation in a temporary clean clone was not run. |
+| P3 | Pending clean clone | `mint_r_vs_python_datasets_test.py` calls `pytest.skip` when the dataset is missing; clean-clone validation is run at closure and recorded below. |
 | P4 | Done | Added `tests/tune_rcc_test.py` (default grid, shape, deterministic LOO, serial==parallel with the same seed, invalid folds, `tune(method=...)`, validation prefixes, NaN). |
 | P5 | Done | Added `.github/workflows/tests.yml`: Python 3.13, `pip install -e ".[dev,viz]"`, `MPLBACKEND=Agg`, `pytest -m "not r_oracle" -q`. |
-| P6 | Done (base) | `RCCResult` includes `call`, `names`, `print()`, `summary()`, `plot()`, `plot_indiv/plotIndiv()`, `plot_var/plotVar/plot_loadings/plotLoadings()`, `cim()`; `TuneRCCResult` includes `print()/summary()`. |
-| P7 | Done (base) | RCC plots implemented in `pythomics/models/rcc_methods.py` and exposed by `RCCResult`; existing `plot_cim/plot_biomarkers/plot_pca` are untouched. |
+| P6 | Done | `RCCResult` includes `call`, `names`, `print()`, `str()`, `summary()`, `plot()`, `plot_indiv/plotIndiv()`, `plot_var/plotVar()`, `plot_loadings/plotLoadings()` (ordered bars), `cim()`, plus pure coordinate/matrix helpers; `TuneRCCResult` includes `print()/summary()`. |
+| P7 | Done | RCC summary/plotVar/plotIndiv/cim/loadings now match R fixtures to `1e-8` (or live R) and are exposed by `RCCResult`; existing `plot_cim/plot_biomarkers/plot_pca` remain untouched. |
 
 ## Verification run
 
-- `pytest tests/comparison/rcc_vs_r_test.py tests/comparison/tune_rcc_vs_r_test.py tests/comparison/tune_rcc_vs_r_fixture_test.py -q`: **70 passed, 2 xfailed**.
-- `pytest tests/ -q`: **259 passed, 1 skipped, 2 xfailed** (before P6/P7).
-- `pytest -m r_oracle -q`: **8 passed, 1 xfailed, 253 deselected**.
-- `pytest tests/rcc_methods_test.py tests/tune_rcc_test.py -q`: **12 passed, 1 warning** (NaN warning in a synthetic case, later filtered).
-- `pytest -m "not r_oracle" -q`: **263 passed, 1 skipped, 9 deselected, 1 xfailed**.
+Baseline before this iteration:
+
+- `pytest tests/ -q`: **271 passed, 1 skipped, 2 xfailed** (151.72 s).
+- `pytest -m r_oracle -q`: **8 passed, 265 deselected, 1 xfailed** (82.64 s).
+
+After the RCC methods fix:
+
+- `pytest tests/ -q`: **323 passed, 1 skipped, 2 xfailed** (96.16 s).
+- `pytest -m r_oracle -q`: **10 passed, 315 deselected, 1 xfailed** (28.32 s).
+- `pytest tests/rcc_methods_test.py tests/comparison/rcc_methods_vs_r_fixture_test.py -q`: **53 passed**.
+- `pytest -m r_oracle tests/comparison/rcc_methods_vs_r_test.py -q`: **2 passed**.
 - `python -m compileall -q pythomics tests`: OK.
+- Fixture regeneration preserved all previous fields exactly (`0.0` difference outside new `methods`/`cor_pairwise` keys).

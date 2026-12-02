@@ -33,6 +33,7 @@ with more variables than samples. `pythomics` implements the algorithm of
 - [Algorithm details](#algorithm-details)
 - [scikit-learn compatibility](#scikit-learn-compatibility)
 - [R compatibility](#r-compatibility)
+- [Cambios de comportamiento](#cambios-de-comportamiento)
 - [Verification](#verification)
 - [Limitations and notes](#limitations-and-notes)
 - [Common errors](#common-errors)
@@ -206,60 +207,118 @@ object.
 
 ### `RCCResult` methods
 
-#### `print()`
+#### `print()` and `str()`
 
-Prints a compact summary analogous to R's `print.rcc`: call, components,
-lambdas and `X`/`Y` dimensions. Returns the printed text.
+`print()` prints and returns the compact `print.rcc` text (call, components,
+lambdas and `X`/`Y` dimensions). `str(model)` / `format_rcc(model)` return the
+same text without printing.
 
 ```python
 model.print()
+text = str(model)
 ```
 
 #### `summary(cutoff=None, digits=4, what=None)`
 
-Computes and returns an `RCCSummary` with canonical correlations,
-communalities and redundancy. `cutoff` filters variables whose correlations are
-all below the threshold in absolute value. `what` accepts `"all"`,
-`"communalities"` and `"redundancy"` (or a tuple).
+Computes and returns an `RCCSummary` with canonical correlations, communalities
+and redundancy. Unlike older `pythomics` releases, it never prints. `cutoff`
+keeps variables with at least one `|corr| > cutoff` against the bisect
+`variates_X + variates_Y`, using a strict `>` as R does. When no variable is
+kept in either block, it raises the R message
+`"Cutoff value very high for the components 1:ncomp. ..."`.
+
+`what` accepts `"all"`, `"communalities"`, `"redundancy"` or unique prefixes
+(the latter is a Python convenience; R requires exact values). R's
+`summary.rcc` has no `ncomp` argument, so the number of components is always
+`result.ncomp`.
 
 ```python
-summary = model.summary(cutoff=0.5)
-print(summary.cor, summary.cutoff, summary.digits)
+summary = model.summary(cutoff=0.5, what="comm")
+print(summary.cor, summary.can_cor, summary.keep)
+print(summary.communalities["Cm.X"]["own"])
 ```
 
-> `RCCSummary` (`pythomics.models.rcc_methods`) contains `ncomp`, `cor`,
-> `cutoff`, `communalities`, `redundance` and `digits`. It is a Python
-> approximation of `summary.rcc`, not an exact replica of R's print format.
+`RCCSummary` contains `ncomp`, `cor`, `cutoff`, `communalities`, `redundance`,
+`digits`, `can_cor`, `keep`, `what` and `method`. Communalities and redundancy
+are labelled DataFrames (`comp 1`, `comp 2`, ...), not arrays. `str(summary)`
+renders a `print.summary.rcc`-like text; the duplicated `Rd.Y$opp` label in R's
+printer is corrected to `own`/`opp`. `NaN` in the "own" communalities is
+preserved when a canonical correlation is zero, as in R.
 
 #### `plot(type="barplot", **kwargs)`
 
-Canonical-correlation scree plot. `type="barplot"` draws bars; any other value
-draws a line plot with markers. Returns `(fig, ax)`.
+Canonical-correlation plot analogous to R `plot.rcc`. It uses the **full**
+`result.cor` vector (not only `ncomp`). `barplot` draws bars; `p`, `l`, `b`,
+`o`, `h` and `s` map to matplotlib line styles; `"point"` is accepted as an
+alias of `"p"`. `ylim=(0, 1)`, xlabel `"Dimension"` and ylabel
+`"Canonical correlation"`. Passing the deprecated `scree_type` raises
+`"'scree.type' has been replaced by 'type'"`. Returns `(fig, ax)`.
 
-#### `plot_indiv(comp=(1, 2), rep_space="XY-variate", ind_names=True, group=None, legend=True, **kwargs)`
+#### `plot_indiv(comp=(1, 2), rep_space="multi", ind_names=True, group=None, legend=True, **kwargs)`
 
-Sample plot analogous to `plotIndiv.rcc`:
+Sample plot analogous to R `plotIndiv.rcc`. The default is now `"multi"` (two
+X/Y panels), matching R; older releases defaulted to `"XY-variate"`.
+`rep_space` also accepts `"X-variate"`, `"Y-variate"` and `"XY-variate"`, where
+the latter is `(variates_X + variates_Y) / 2`. Unique prefixes resolve like R's
+`match.arg`; `"X"` is ambiguous between `"XY-variate"` and `"X-variate"`.
 
 - `comp`: component pair `(i, j)` or a single integer (uses `i, i+1`).
-- `rep_space`: `"XY-variate"`, `"X-variate"` or `"Y-variate"`.
 - `group`: optional labels used to color points and build a legend.
 - `ind_names`: annotates sample names.
+- `ax`: only valid with a single panel; passing it together with `"multi"`
+  raises `ValueError`.
+- Blocks are labelled `"Block: X"`, `"Block: Y"` or `"PlotIndiv"`, as in R's
+  returned data frame.
 
-Alias: `plotIndiv()`.
+Alias: `plotIndiv()`. Confidence ellipses are **not** implemented yet.
 
 #### `plot_var(comp=(1, 2), cutoff=None, rad_in=0.5, **kwargs)`
 
-Variable correlation circle analogous to `plotVar.rcc`. Returns `(fig, ax)`.
-Aliases: `plotVar()`, `plot_loadings()`, `plotLoadings()`.
+Variable correlation circle analogous to `plotVar.rcc`. Coordinates are
+`cor(block, orthogonalised_bisect)`, where
+`bisect = variates_X[, comp] + variates_Y[, comp]` and the orthogonalisation
+follows R `mixOmics:::.cor_orthogonalised`; the old raw-variate correlation is
+no longer used. `cutoff` keeps points with `|x| > cutoff` **or** `|y| > cutoff`;
+if nothing remains, it raises `"Cutoff value very high ... No variable was
+selected."`. `rad_in` must lie in `[0, 1]`. X uses a blue circle and Y an orange
+triangle (`color.mixo` defaults). Returns `(fig, ax)`. Alias: `plotVar()`.
+`plot_loadings()` / `plotLoadings()` are separate loading plots (see below).
 
-#### `cim(comp=(1, None), cutoff=None, **kwargs)`
+#### `cim(comp=None, cutoff=0.0, mapping="XY", cluster="none", **kwargs)`
 
-Heatmap of the cross-correlation between `X` and `Y` variables, aggregated over
-the requested components, a basic analogue of `cim.rcc`. `comp=(1, None)` sums
-components `1..k`. Returns `(fig, ax)`.
+Clustered image map analogous to R `cim.rcc`. For `mapping="XY"` the matrix is
+`cor(X, bisect) @ t(cor(Y, bisect))`, with
+`bisect = variates_X[, comp] + variates_Y[, comp]`. Selected components are
+**summed**, not averaged. `comp` accepts `None` (all components), an integer, a
+sequence, or the legacy `(k, None)` form for components `1..k`.
+`mapping="X"`/`"Y"` return the column-centred input block, following R's
+`scale(..., center=TRUE, scale=FALSE)`; `cutoff` is ignored there as in R.
+`cutoff` applies only to `"XY"`, first to rows then to columns, and raises
+`"cutoff value very high. No variable was selected."` if empty. `cluster`
+defaults to `"none"` and also accepts `"row"`, `"column"` and `"both"`.
 
-> The Python implementation does **not** reorder rows/columns with dendrograms;
-> it preserves variable order and uses a symmetric colormap.
+> With clustering, `seaborn.clustermap` uses correlation distance and complete
+> linkage. R additionally reorders dendrograms with
+> `reorder(ddr, rowMeans)`; that exact ordering is not replicated.
+
+#### Pure helpers
+
+The following helpers return values without plotting or printing:
+
+| Helper | R equivalent | Returns |
+|---|---|---|
+| `format_rcc(result)` | `print.rcc` text | `str` |
+| `var_coordinates_rcc(result, comp=(1, 2))` | `plotVar.rcc` coordinates | `variable`, `block`, `x`, `y` DataFrame |
+| `indiv_coordinates_rcc(result, comp=(1, 2), rep_space="multi")` | `plotIndiv.rcc` coordinates | `sample`, `block`, `x`, `y` DataFrame |
+| `cim_rcc_matrix(result, comp=None, mapping="XY", cutoff=0.0)` | `cim.rcc` matrix | labelled DataFrame |
+| `loadings_rcc(result, block="X", comp=1, ndisplay=None)` | `selectVar`/`get.name.and.value` | `variable`, `value` DataFrame sorted by decreasing `abs(value)` |
+| `plot_loadings_rcc(...)` | `plotLoadings.rcc` | `(fig, ax)` ordered bars |
+
+`RCCResult` exposes `variable_coordinates()`, `individual_coordinates()`,
+`cim_matrix()` and `loadings_rcc()` wrappers. In mixOmics 6.39.0,
+`plotLoadings.rcc` itself errors because `selectVar.rcc` is not registered; the
+Python helper implements the underlying `selectVar.mixo_pls` ordering and
+documents this difference.
 
 ---
 
@@ -475,8 +534,46 @@ Notable differences:
 - `cor` remains an `np.ndarray` for compatibility; the `1..k` names are in
   `cor_named`.
 - `print`/`summary`/`plot`/`cim` are Python approximations of R's output and
-  plots, not byte-for-byte replicas.
-- `cim` does not perform hierarchical clustering or dendrogram reordering.
+  plots, not byte-for-byte replicas. The numerical summary/cim/plotVar/
+  plotIndiv values do match the R fixtures.
+- `summary(what=...)` accepts unique prefixes, while R compares exact strings.
+  R's `what="comm"` therefore silently returns no communalities; Python resolves
+  it to `"communalities"`.
+- R `summary.rcc` has no `ncomp` argument; Python also uses `result.ncomp`.
+- R's `print.summary.rcc` repeats the `Rd.Y$opp` label twice; Python prints one
+  `own` and one `opp`.
+- R's `cim.rcc` has no `plot` argument. Use `cim_rcc_matrix()` to obtain values
+  without opening a device.
+- `plotLoadings.rcc` errors in mixOmics 6.39.0 (`selectVar.rcc` missing);
+  Python uses the equivalent `get.name.and.value` ordering.
+- `cim` clustering uses seaborn's correlation/complete-linkage clustering and
+  does not reproduce R's `reorder(ddr, rowMeans)` dendrogram ordering.
+- `plot_indiv` does not draw confidence ellipses yet.
+- Array inputs still use `0..n-1` sample names and `X1..Xp`/`Y1..Yq` variable
+  names, whereas R defaults to `1..n` and `1..p`/`1..q`. Pass DataFrames to
+  align names.
+
+---
+
+## Cambios de comportamiento
+
+- `plot_indiv()` now defaults to `rep_space="multi"` and returns two axes;
+  previously it defaulted to `"XY-variate"`. Pass `rep_space="XY-variate"` for
+  the old single-panel view.
+- `summary()` no longer prints; use `print(summary)` or `str(summary)` for the
+  rendered text. `what` accepts unique prefixes and the corrected `own`/`opp`
+  redundancy labels.
+- `cim()` now sums the selected components instead of averaging them,
+  defaults to `comp=None` (all components), and keeps `(k, None)` as a legacy
+  alias for `1..k`. `mapping` supports `"XY"`, `"X"` and `"Y"`, and `cluster`
+  defaults to `"none"`.
+- `plot_var()` now uses the orthogonalised bisect and the R cutoff rule
+  `|x| > cutoff or |y| > cutoff`; the previous raw-variate coordinates and
+  filter are removed.
+- `plot_loadings()` now draws ordered loading bars. It is no longer an alias of
+  `plot_var()`; `plot_var()` and `plotVar()` remain variable plots.
+- `plot()` uses the full `cor` vector, accepts `p/l/b/o/h/s` (and `"point"` as
+  an alias of `p`), and rejects the deprecated `scree_type` argument.
 
 ---
 
@@ -497,9 +594,12 @@ Notable differences:
   ```
 
 - Tests without R (fixtures): `tests/comparison/rcc_vs_r_test.py`,
+  `tests/comparison/rcc_methods_vs_r_fixture_test.py`,
   `tests/comparison/tune_rcc_vs_r_test.py`,
   `tests/comparison/tune_rcc_vs_r_fixture_test.py`.
 - Live tests with R (rpy2 + mixOmics), marked `r_oracle`:
+  `tests/comparison/rcc_methods_vs_r_test.py` plus the existing `rcc`/`tune`
+  tests.
 
   ```bash
   pytest -m "not r_oracle" -q
@@ -523,13 +623,17 @@ Notable differences:
 - **`ncomp`:** validated against `min(p, q)`; it is not silently clipped.
 - **Sample names:** `DataFrame` inputs use string index values; without an index
   the values are integers `0..n-1` (R defaults to `1..n`).
-- **`summary`:** communalities/redundancy are computed from internal
-  correlations and `cutoff`; the format and some details are not identical to
-  `summary.rcc`.
-- **`cim`:** simple cross-correlation heatmap; no dendrograms or row/column
-  reordering.
+- **`summary`:** values match the R fixtures, but the rendered text is not
+  byte-identical; unique-prefix `what` and corrected `own`/`opp` labels are
+  intentional Python differences.
+- **`cim`:** the matrix and cutoff selection match R, but clustering uses
+  seaborn rather than R's dendrogram reordering. Plotting a cutoff-filtered R
+  `cim` can also emit an internal R label-length error while still returning the
+  matrix, so no `plot` argument is used in the fixtures.
+- **`plotLoadings`:** R 6.39.0 errors for `rcc`; Python follows the underlying
+  loading ordering instead.
 - **Plots:** return matplotlib `(fig, ax)`; they do not replicate mixOmics'
-  `lattice`/`ggplot2` styles.
+  `lattice`/`ggplot2` styles, and `plot_indiv` has no confidence ellipses yet.
 - **`Mfold` RNG:** with the same seed, R and NumPy permutations differ; pass
   0-based `folds_list` to compare against R.
 - **`tune_rcc`:** ties select the first `expand.grid` cell; R would return a
@@ -552,6 +656,11 @@ Notable differences:
 | `ValueError: Invalid value for 'ncomp'.` | `ncomp` is null, non-finite or `< 1`. | Use an integer `>= 1`. |
 | `ValueError: 'ncomp' must be between 1 and min(p, q).` | Too many components. | Reduce `ncomp` to `min(p, q)`. |
 | `ValueError: 'lambda1' must be a non-negative value.` | Negative lambda. | Use `lambda >= 0`. |
+| `ValueError: Cutoff value very high for the components 1:ncomp. ...` | `summary(cutoff=...)` keeps no variable in X or Y. | Lower `cutoff`. |
+| `ValueError: cutoff value very high. No variable was selected.` | `cim(..., cutoff=...)` filters all rows/columns. | Lower `cutoff` or use `mapping="X"`/`"Y"`. |
+| `ValueError: 'what' is ambiguous: ...` | Prefix matches several choices. | Use `"all"`, `"communalities"` or `"redundancy"`. |
+| `ValueError: rep_space='multi' requires two axes; do not pass 'ax'` | `plot_indiv(ax=...)` with the default multi view. | Use `rep_space="XY-variate"` or omit `ax`. |
+| `ValueError: 'scree.type' has been replaced by 'type'. ...` | Deprecated R argument. | Use `type=...`. |
 | `ValueError: All CV scores are NaN; cannot determine the optimum.` | All CV scores are `NaN`. | Check data/regularization; try other lambdas. |
 | `ValueError: Invalid number of folds.` | `folds < 2` or `folds > n`. | Use `2 <= folds <= n`. |
 | `ValueError: 'folds_list' is only valid with validation='Mfold'.` | `folds_list` with `loo`. | Remove `folds_list` or use `Mfold`. |
