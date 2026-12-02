@@ -12,6 +12,17 @@ output <- if (length(args) >= 1) args[[1]] else file.path(
 m2list <- function(m) unname(split(as.matrix(m), row(as.matrix(m))))
 v <- function(x) unname(as.numeric(x))
 
+mat_fixture <- function(m) {
+  m <- as.matrix(m)
+  rn <- rownames(m)
+  cn <- colnames(m)
+  list(
+    values = m2list(m),
+    rownames = if (is.null(rn)) as.character(seq_len(nrow(m))) else as.character(rn),
+    colnames = if (is.null(cn)) as.character(seq_len(ncol(m))) else as.character(cn)
+  )
+}
+
 rcc_fixture <- function(X, Y, ncomp, method = "ridge", lambda1 = 0, lambda2 = 0) {
   fit <- rcc(X, Y, ncomp = ncomp, method = method,
              lambda1 = lambda1, lambda2 = lambda2)
@@ -100,6 +111,173 @@ nan_X_original <- nan_X
 nan_Y_original <- nan_Y
 nan_score <- mixOmics:::Mfold(nan_X, nan_Y, 0.5, 0.5, nan_folds)
 
+summary_fixture <- function(s) {
+  list(
+    can_cor = v(s$can.cor),
+    keep = list(X = as.character(s$keep$X), Y = as.character(s$keep$Y)),
+    cm_x_own = mat_fixture(s$Cm.X$own),
+    cm_x_opp = mat_fixture(s$Cm.X$opp),
+    cm_y_own = mat_fixture(s$Cm.Y$own),
+    cm_y_opp = mat_fixture(s$Cm.Y$opp),
+    rd_x_own = mat_fixture(s$Rd.X$own),
+    rd_x_opp = mat_fixture(s$Rd.X$opp),
+    rd_y_own = mat_fixture(s$Rd.Y$own),
+    rd_y_opp = mat_fixture(s$Rd.Y$opp),
+    what = as.character(s$what),
+    digits = as.integer(s$digits),
+    method = as.character(s$method)
+  )
+}
+
+methods_fixture <- function(X, Y, fit, lambdas) {
+  summary_plain <- summary_fixture(summary(fit))
+  summary_cut <- tryCatch(
+    summary_fixture(summary(fit, cutoff = 0.5)),
+    error = function(e) conditionMessage(e)
+  )
+  summary_error <- tryCatch(
+    summary(fit, cutoff = 0.99),
+    error = function(e) conditionMessage(e)
+  )
+
+  cim_comp_specs <- list(
+    comp_1 = 1L,
+    comp_1_2 = 1:2,
+    comp_all = seq_len(fit$ncomp)
+  )
+  cim_comp <- lapply(cim_comp_specs, function(comp) {
+    tryCatch({
+      pdf(NULL)
+      mat_fixture(cim(fit, comp = comp, cluster = "none")$mat)
+    }, error = function(e) list(error = conditionMessage(e)),
+    finally = dev.off())
+  })
+  cim_cutoff <- tryCatch({
+    pdf(NULL)
+    mat_fixture(cim(fit, comp = 1:2, cutoff = 0.5, cluster = "none")$mat)
+  }, error = function(e) list(error = conditionMessage(e)),
+  finally = dev.off())
+  cim_error <- tryCatch({
+    pdf(NULL)
+    cim(fit, comp = 1:2, cutoff = 0.99, cluster = "none")
+    "no error"
+  }, error = function(e) conditionMessage(e),
+  finally = dev.off())
+  cim_mapping_x <- tryCatch({
+    pdf(NULL)
+    mat_fixture(cim(fit, comp = 1:2, mapping = "X", cutoff = 0.5,
+                     cluster = "none")$mat)
+  }, error = function(e) list(error = conditionMessage(e)),
+  finally = dev.off())
+  cim_mapping_y <- tryCatch({
+    pdf(NULL)
+    mat_fixture(cim(fit, comp = 1:2, mapping = "Y", cluster = "none")$mat)
+  }, error = function(e) list(error = conditionMessage(e)),
+  finally = dev.off())
+
+  plotvar_specs <- list(comp_1_2 = c(1L, 2L), comp_2_3 = c(2L, 3L))
+  plotvar <- lapply(plotvar_specs, function(comps) {
+    pdf(NULL)
+    pv <- plotVar(fit, comp = comps, plot = FALSE)
+    dev.off()
+    list(
+      comp = v(comps),
+      x = v(pv$x), y = v(pv$y),
+      block = as.character(pv$Block),
+      names = as.character(pv$names),
+      col = as.character(pv$col)
+    )
+  })
+
+  plotindiv_specs <- c("XY-variate", "X-variate", "Y-variate", "multi")
+  plotindiv <- setNames(lapply(plotindiv_specs, function(space) {
+    pdf(NULL)
+    pi <- plotIndiv(fit, comp = 1:2, rep.space = space, style = "graphics")
+    dev.off()
+    list(
+      x = v(pi$df$x), y = v(pi$df$y),
+      block = as.character(pi$df$Block),
+      names = as.character(pi$df$names),
+      labels = list(
+        x = as.character(pi$graph$labels$x),
+        y = as.character(pi$graph$labels$y)
+      )
+    )
+  }), plotindiv_specs)
+
+  loadings <- list()
+  for (block in c("X", "Y")) {
+    for (k in seq_len(fit$ncomp)) {
+      lv <- mixOmics:::get.name.and.value(fit$loadings[[block]], k)
+      loadings[[paste0(tolower(block), "_comp_", k)]] <- list(
+        name = as.character(lv$name),
+        value = v(lv$value$value.var)
+      )
+    }
+  }
+
+  plotloadings_error <- tryCatch({
+    pdf(NULL)
+    plotLoadings(fit, comp = 1, block = "X")
+    "no error"
+  }, error = function(e) conditionMessage(e),
+  finally = dev.off())
+
+  list(
+    ncomp = as.integer(fit$ncomp),
+    lambdas = v(lambdas),
+    fit = c(
+      rcc_fixture(X, Y, fit$ncomp, "ridge", lambdas[[1]], lambdas[[2]]),
+      list(
+        x_names = as.character(colnames(X)),
+        y_names = as.character(colnames(Y)),
+        sample_names = as.character(rownames(X))
+      )
+    ),
+    summary = list(
+      no_cutoff = summary_plain,
+      cutoff_0_5 = summary_cut,
+      cutoff_error = summary_error
+    ),
+    cim = list(
+      comp = cim_comp,
+      cutoff_0_5 = cim_cutoff,
+      cutoff_error = cim_error,
+      mapping_x = cim_mapping_x,
+      mapping_y = cim_mapping_y
+    ),
+    plotvar = plotvar,
+    plotindiv = plotindiv,
+    loadings = loadings,
+    notes = list(
+      summary_has_ncomp_arg = FALSE,
+      cim_has_plot_arg = FALSE,
+      plotLoadings_rcc_error = plotloadings_error
+    )
+  )
+}
+
+cor_pairwise_fixture <- function() {
+  set.seed(11)
+  cmp_X <- matrix(rnorm(30), nrow = 10, ncol = 3)
+  cmp_Y <- matrix(rnorm(20), nrow = 10, ncol = 2)
+  cmp_X[1, 1] <- NA
+  cmp_X[3, 2] <- NA
+  cmp_Y[2, 1] <- NA
+  zero_X <- cbind(a = 1:5, b = rep(2, 5), c = c(1, 3, 2, 4, 5))
+  zero_Y <- cbind(d = c(2, 4, 3, 5, 4), e = c(1, 1, 2, 2, 3))
+  list(
+    nan = list(
+      X = m2list(cmp_X), Y = m2list(cmp_Y),
+      expected = m2list(suppressWarnings(cor(cmp_X, cmp_Y, use = "pairwise")))
+    ),
+    zero_variance = list(
+      X = m2list(zero_X), Y = m2list(zero_Y),
+      expected = m2list(suppressWarnings(cor(zero_X, zero_Y, use = "pairwise")))
+    )
+  )
+}
+
 si <- sessionInfo()
 fixture <- list(
   meta = list(
@@ -129,6 +307,18 @@ fixture <- list(
   )
 )
 
+fixture$linnerud$methods <- methods_fixture(
+  X_lin, Y_lin,
+  rcc(X_lin, Y_lin, ncomp = 3, lambda1 = 0.1, lambda2 = 0.1),
+  c(0.1, 0.1)
+)
+fixture$nutrimouse$methods <- methods_fixture(
+  X_nut, Y_nut,
+  rcc(X_nut, Y_nut, ncomp = 3, lambda1 = 0.064, lambda2 = 0.008),
+  c(0.064, 0.008)
+)
+fixture$cor_pairwise <- cor_pairwise_fixture()
+
 writeLines(jsonlite::toJSON(fixture, auto_unbox = TRUE, digits = 16,
-                            na = "null"), con = output)
+                             na = "null"), con = output)
 cat("written:", output, "\n")
