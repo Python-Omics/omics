@@ -1,7 +1,9 @@
 # Numerical verification of `rcc` / `tune_rcc` against R/mixOmics
 
 Environment: Python 3.14, NumPy 2.5.4, SciPy 1.18.1, rpy2 3.6.9, joblib 1.6.0,
-threadpoolctl 3.8.0, matplotlib 3.11.2; R 4.6.1 (ucrt), LAPACK 3.12.1.
+threadpoolctl 3.8.0, matplotlib 3.11.2; R 4.6.1 (ucrt), LAPACK 3.12.1. Clean-clone
+validation used Python 3.13.7, NumPy 2.5.5, pandas 3.1.2, SciPy 1.18.1 and
+pytest 9.2.0.
 
 R/mixOmics reference: commit `b46a71a431d95435da6578ea4652b5e7dec69132`
 (`2026-11-30 13:52:16 +1100`, `Version 6.39.0` in `DESCRIPTION`), installed from
@@ -79,11 +81,29 @@ difference of `0.0` outside `meta`.
 | --- | --- | --- |
 | P1 | Done | `docs/rcc.md` rewritten with `docs/mint.md`-style sections (installation, quick start, signature, hyperparameters, attributes, methods, algorithm, compatibility, limitations, errors, references); `docs/rcc_verification_report.md` versioned. |
 | P2 | Done | mixOmics `b46a71a431d95435da6578ea4652b5e7dec69132` installed and verified by R/rpy2; fixtures regenerated with `mixomics_commit` in `meta`; numerical diff vs 6.36.0 fixtures = `0.0`. |
-| P3 | Pending clean clone | `mint_r_vs_python_datasets_test.py` calls `pytest.skip` when the dataset is missing; clean-clone validation is run at closure and recorded below. |
+| P3 | Done | Clean clone at `C:\Users\Mario\AppData\Local\Temp\opencode\omics-clean-rcc-methods`; Python 3.13.7 venv, `pip install -e ".[dev,viz]"`, `pytest -m "not r_oracle" -q` → **285 passed, 5 skipped, 11 deselected, 1 xfailed** (42.55 s). The dataset-dependent `mint_r_vs_python_datasets_test.py` skips as designed. |
 | P4 | Done | Added `tests/tune_rcc_test.py` (default grid, shape, deterministic LOO, serial==parallel with the same seed, invalid folds, `tune(method=...)`, validation prefixes, NaN). |
 | P5 | Done | Added `.github/workflows/tests.yml`: Python 3.13, `pip install -e ".[dev,viz]"`, `MPLBACKEND=Agg`, `pytest -m "not r_oracle" -q`. |
 | P6 | Done | `RCCResult` includes `call`, `names`, `print()`, `str()`, `summary()`, `plot()`, `plot_indiv/plotIndiv()`, `plot_var/plotVar()`, `plot_loadings/plotLoadings()` (ordered bars), `cim()`, plus pure coordinate/matrix helpers; `TuneRCCResult` includes `print()/summary()`. |
 | P7 | Done | RCC summary/plotVar/plotIndiv/cim/loadings now match R fixtures to `1e-8` (or live R) and are exposed by `RCCResult`; existing `plot_cim/plot_biomarkers/plot_pca` remain untouched. |
+
+## Part 4 cleanup (behavior-preserving)
+
+- `pythomics/visualizations/scatter.py`: removed unused `from scipy.stats import alpha`.
+- `pythomics/__init__.py`: `__version__` now reads installed metadata via
+  `importlib.metadata.version("pythomics")`, with `0.1.0a1` fallback outside an
+  installation.
+- `pythomics/visualizations/_utils.py`: new shared `get_cross_corr()`; removed the
+  identical duplicates from `circos.py` and `relevance_network.py` (verified
+  output difference `0.0`).
+- `pythomics/tools/perf.py`: documented the unused `dist` argument and emit a
+  `RuntimeWarning` only when a non-default value is passed; prediction distances
+  remain unimplemented.
+- Python floor measurement: `vermin 1.9.2 --no-tips -v --versions pythomics`
+  reports **minimum 3.8** (driven by `importlib.metadata`), with per-file range
+  3.5–3.8. `requires-python = ">=3.13"` and CI are intentionally unchanged:
+  Python 3.10/3.11 interpreters are not available locally, and the declared
+  dependency floor is higher than the syntax floor.
 
 ## Verification run
 
@@ -100,3 +120,10 @@ After the RCC methods fix:
 - `pytest -m r_oracle tests/comparison/rcc_methods_vs_r_test.py -q`: **2 passed**.
 - `python -m compileall -q pythomics tests`: OK.
 - Fixture regeneration preserved all previous fields exactly (`0.0` difference outside new `methods`/`cor_pairwise` keys).
+- Clean clone Python 3.13.7: `pytest -m "not r_oracle" -q` → **285 passed, 5 skipped, 11 deselected, 1 xfailed** (42.55 s).
+- After Part 4 cleanup: `pytest tests/perf_test.py -q` → **11 passed**; full local suite →
+  **322 passed, 1 failed, 1 skipped, 2 xfailed** (93.90 s). The failure is the
+  environment-sensitive timing assertion `time_gram_form > 1.5` in
+  `test_linear_algebra_scales_as_p2_vs_p` (observed slopes 1.416 and 1.409 on
+  repeat); it is unrelated to the RCC methods or cleanup changes and the
+  threshold was not modified.
