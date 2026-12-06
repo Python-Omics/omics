@@ -17,6 +17,7 @@ and plotting functions have side effects.
 from __future__ import annotations
 
 import logging
+import warnings
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
@@ -24,6 +25,8 @@ import numpy as np
 import pandas as pd
 
 from pythomics.models.rcc_utilities import cor_pairwise
+from pythomics.visualizations._cim_cluster import dendrogram_order
+from pythomics.visualizations._ellipse import ellipse_coordinates
 
 logger = logging.getLogger(__name__)
 
@@ -572,14 +575,21 @@ def plot_indiv_rcc(
     ind_names: bool = True,
     group: Any = None,
     legend: bool = True,
+    ellipse: bool = False,
+    ellipse_level: float = 0.95,
     **kwargs: Any,
 ) -> tuple[Any, Any]:
     """Draw sample variates, equivalent to R ``plotIndiv.rcc``.
 
     The default is ``multi`` (two panels, X and Y), matching R. Passing ``ax``
     together with ``multi`` raises an error because two panels are required.
-    Confidence ellipses are not implemented; see ``docs/rcc.md``.
+    Confidence ellipses require ``group``; when it is omitted they are disabled
+    with the same warning as R.
     """
+    if not isinstance(ellipse, (bool, np.bool_)):
+        raise ValueError("'ellipse' must be either TRUE or FALSE")
+    if not 0 <= float(ellipse_level) <= 1:
+        raise ValueError("The value taken by 'ellipse.level' must be between 0 and 1")
     c1, c2 = _comp_pair(comp)
     space = _match_arg(
         [rep_space], ("XY-variate", "X-variate", "Y-variate", "multi"), "rep_space"
@@ -588,6 +598,22 @@ def plot_indiv_rcc(
         raise ValueError("rep_space='multi' requires two axes; do not pass 'ax'")
     coords = indiv_coordinates_rcc(result, (c1, c2), space)
     blocks = list(dict.fromkeys(coords["block"]))
+    labels = None
+    if group is None:
+        if ellipse:
+            warnings.warn(
+                "star , ellipse and centroid work only if !group == NULL",
+                UserWarning,
+                stacklevel=2,
+            )
+            ellipse = False
+    else:
+        labels = np.asarray(group)
+        if labels.ndim != 1 or labels.size != len(coords) // len(blocks):
+            raise ValueError(
+                "Length of 'group' should be of length "
+                f"{len(coords) // len(blocks)}, the sample size of your data"
+            )
     if space == "multi":
         import matplotlib.pyplot as plt
 
@@ -598,17 +624,37 @@ def plot_indiv_rcc(
         fig, single_ax = _get_ax(ax=ax, figsize=kwargs.pop("figsize", (6, 5)))
         axes = [single_ax]
 
+    levels = np.unique(labels) if labels is not None else ()
     for panel, block in zip(axes, blocks):
         subset = coords[coords["block"] == block]
         x = subset["x"].to_numpy()
         y = subset["y"].to_numpy()
-        if group is None:
+        if labels is None:
             panel.scatter(x, y, **kwargs)
         else:
-            labels = np.asarray(group)
-            for level in np.unique(labels):
+            scatter_kwargs = dict(kwargs)
+            explicit_color = "color" in scatter_kwargs or "c" in scatter_kwargs
+            for index, level in enumerate(levels):
                 mask = labels == level
-                panel.scatter(x[mask], y[mask], label=str(level), **kwargs)
+                point_kwargs = dict(scatter_kwargs)
+                color = point_kwargs.get(
+                    "color", point_kwargs.get("c", f"C{index % 10}")
+                )
+                if not explicit_color:
+                    point_kwargs["color"] = color
+                panel.scatter(
+                    x[mask], y[mask], label=str(level), **point_kwargs
+                )
+                if ellipse and int(mask.sum()) > 1:
+                    coordinates = ellipse_coordinates(
+                        x[mask], y[mask], level=ellipse_level
+                    )
+                    panel.plot(
+                        coordinates[:, 0],
+                        coordinates[:, 1],
+                        color=color,
+                        linewidth=1,
+                    )
             if legend:
                 panel.legend()
         if ind_names:
@@ -668,6 +714,15 @@ def cim_rcc_matrix(
     return _frames(centered, result.sample_names, names)
 
 
+def _two_methods(value: Any, name: str) -> tuple[str, str]:
+    if isinstance(value, str):
+        return value, value
+    values = tuple(str(item) for item in value)
+    if len(values) != 2:
+        raise ValueError(f"'{name}' must be a string or a sequence of two strings")
+    return values[0], values[1]
+
+
 def cim_rcc(
     result: Any,
     comp: Any = None,
@@ -675,51 +730,118 @@ def cim_rcc(
     mapping: str = "XY",
     cluster: str = "none",
     ax: Any = None,
+    dist_method: Any = "euclidean",
+    clust_method: Any = "complete",
+    return_order: bool = False,
     **kwargs: Any,
-) -> tuple[Any, Any]:
+) -> tuple[Any, Any] | tuple[Any, Any, dict[str, np.ndarray | None]]:
     """Draw the clustered image map of :func:`cim_rcc_matrix`.
 
-    ``cluster`` defaults to ``"none"``, unlike R's ``"both"``. When clustering
-    is requested, ``seaborn.clustermap`` uses correlation distance and complete
-    linkage; R additionally reorders dendrograms with ``reorder(ddr,
-    rowMeans)``, which is not replicated here.
+    ``cluster`` defaults to ``"none"``, unlike R's ``"both"``. Row and column
+    orders reproduce R ``hclust``, ``as.dendrogram``, ``reorder(ddr, weights)``
+    and ``order.dendrogram``. When ``return_order=True`` the 0-based vectors
+    used for rows and columns are returned as a third value.
     """
     matrix = cim_rcc_matrix(result, comp=comp, mapping=mapping, cutoff=cutoff)
     resolved = _match_arg([cluster], ("both", "row", "column", "none"), "cluster")[0]
-    if resolved == "none":
-        fig, ax = _get_ax(ax=ax, figsize=kwargs.pop("figsize", (8, 6)))
-        image = ax.imshow(
-            matrix.to_numpy(),
-            aspect="auto",
-            cmap=kwargs.pop("cmap", "coolwarm"),
-            vmin=kwargs.pop("vmin", -1),
-            vmax=kwargs.pop("vmax", 1),
+    mapping_resolved = _match_arg([mapping], ("XY", "X", "Y"), "mapping")[0]
+    row_cluster = resolved in ("both", "row")
+    column_cluster = resolved in ("both", "column")
+    row_order: np.ndarray | None = None
+    column_order: np.ndarray | None = None
+
+    if row_cluster or column_cluster:
+        row_dist, column_dist = _two_methods(dist_method, "dist_method")
+        row_clust, column_clust = _two_methods(clust_method, "clust_method")
+        indices = _comp_indices(result, comp)
+        columns = [index - 1 for index in indices]
+        X = np.asarray(result.X, dtype=float)
+        Y = np.asarray(result.Y, dtype=float)
+        bisect = (
+            _block_variates(result, "X")[:, columns]
+            + _block_variates(result, "Y")[:, columns]
         )
-        ax.set_xticks(range(len(matrix.columns)))
-        ax.set_xticklabels([str(name) for name in matrix.columns], rotation=90, fontsize=6)
-        ax.set_yticks(range(len(matrix.index)))
-        ax.set_yticklabels([str(name) for name in matrix.index], fontsize=6)
-        fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
-        ax.set_title("CIM")
-        fig.tight_layout()
-        return fig, ax
+        cord_x = cor_pairwise(X, bisect)
+        cord_y = cor_pairwise(Y, bisect)
+        row_keep = np.ones(cord_x.shape[0], dtype=bool)
+        column_keep = np.ones(cord_y.shape[0], dtype=bool)
+        if mapping_resolved == "XY" and float(cutoff) != 0:
+            full = _frames(
+                cord_x @ cord_y.T, result.x_names, result.y_names
+            )
+            row_keep = np.any(np.abs(full.to_numpy()) > float(cutoff), axis=1)
+            remaining = full.loc[row_keep]
+            column_keep = np.any(
+                np.abs(remaining.to_numpy()) > float(cutoff), axis=0
+            )
 
-    import seaborn as sns
+        if mapping_resolved == "XY":
+            if row_cluster:
+                cord_x_cluster = cord_x if row_dist == "correlation" else cord_x[row_keep]
+                row_weights = cord_x_cluster.mean(axis=1)
+                row_data = (
+                    matrix.to_numpy()
+                    if row_dist == "correlation"
+                    else cord_x_cluster
+                )
+                row_order = dendrogram_order(
+                    row_data, row_weights, row_dist, row_clust
+                )
+                matrix = matrix.iloc[row_order]
+            if column_cluster:
+                cord_y_cluster = (
+                    cord_y if column_dist == "correlation" else cord_y[column_keep]
+                )
+                column_weights = cord_y_cluster.mean(axis=1)
+                column_data = (
+                    matrix.to_numpy().T
+                    if column_dist == "correlation"
+                    else cord_y_cluster
+                )
+                column_order = dendrogram_order(
+                    column_data, column_weights, column_dist, column_clust
+                )
+                matrix = matrix.iloc[:, column_order]
+        else:
+            row_variates = _block_variates(
+                result, mapping_resolved
+            )[:, columns]
+            column_cord = cord_x if mapping_resolved == "X" else cord_y
+            if row_cluster:
+                row_order = dendrogram_order(
+                    row_variates,
+                    row_variates.mean(axis=1),
+                    row_dist,
+                    row_clust,
+                )
+                matrix = matrix.iloc[row_order]
+            if column_cluster:
+                column_order = dendrogram_order(
+                    column_cord,
+                    column_cord.mean(axis=1),
+                    column_dist,
+                    column_clust,
+                )
+                matrix = matrix.iloc[:, column_order]
 
-    logger.warning(
-        "R reorders the dendrograms with reorder(ddr, rowMeans); "
-        "seaborn.clustermap does not replicate that ordering."
-    )
-    grid = sns.clustermap(
-        matrix,
-        row_cluster=resolved in ("both", "row"),
-        col_cluster=resolved in ("both", "column"),
-        metric="correlation",
-        method="complete",
+    fig, ax = _get_ax(ax=ax, figsize=kwargs.pop("figsize", (8, 6)))
+    image = ax.imshow(
+        matrix.to_numpy(),
+        aspect="auto",
         cmap=kwargs.pop("cmap", "coolwarm"),
-        figsize=kwargs.pop("figsize", (8, 6)),
+        vmin=kwargs.pop("vmin", -1),
+        vmax=kwargs.pop("vmax", 1),
     )
-    return grid.fig, grid.ax_heatmap
+    ax.set_xticks(range(len(matrix.columns)))
+    ax.set_xticklabels([str(name) for name in matrix.columns], rotation=90, fontsize=6)
+    ax.set_yticks(range(len(matrix.index)))
+    ax.set_yticklabels([str(name) for name in matrix.index], fontsize=6)
+    fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
+    ax.set_title("CIM")
+    fig.tight_layout()
+    if return_order:
+        return fig, ax, {"row": row_order, "column": column_order}
+    return fig, ax
 
 
 def loadings_rcc(
@@ -761,11 +883,12 @@ def plot_loadings_rcc(
     **kwargs: Any,
 ) -> tuple[Any, Any]:
     """Draw ordered loading bars, equivalent to R ``plotLoadings.rcc``."""
-    frame = loadings_rcc(result, block=block, comp=comp, ndisplay=ndisplay)
+    resolved = _match_arg([block], ("X", "Y"), "block")[0]
+    frame = loadings_rcc(result, block=resolved, comp=comp, ndisplay=ndisplay)
     fig, ax = _get_ax(ax=ax, figsize=kwargs.pop("figsize", (6, 5)))
     ax.barh(frame["variable"], frame["value"], **kwargs)
     ax.axvline(0, color="grey", linewidth=0.5)
     ax.set_xlabel(f"Loading (component {comp})")
-    ax.set_title(f"Loadings: block {block}")
+    ax.set_title(f"Loadings: block {resolved}")
     fig.tight_layout()
     return fig, ax

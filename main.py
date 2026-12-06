@@ -161,8 +161,9 @@ def load_multiomics(
 
     return aligned_omics, aligned_surv, aligned_labels
 
+data_dir = os.environ.get("PYTHOMICS_DATA_DIR", "data/GS-COAD/Original")
 omics, surv, y_labels = load_multiomics(
-    data_dir="C:/Users/felip/MLOmics/Main_Dataset/Classification_datasets/GS-COAD/Original",
+    data_dir=data_dir,
     dataset_prefix="COAD",
     task_type="classification",
     labels_file="COAD_label_num.csv" # Opcional si sigue la convención y se llama igual

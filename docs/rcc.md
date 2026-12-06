@@ -270,7 +270,9 @@ the latter is `(variates_X + variates_Y) / 2`. Unique prefixes resolve like R's
 - Blocks are labelled `"Block: X"`, `"Block: Y"` or `"PlotIndiv"`, as in R's
   returned data frame.
 
-Alias: `plotIndiv()`. Confidence ellipses are **not** implemented yet.
+Alias: `plotIndiv()`. Pass `ellipse=True` to draw per-group confidence
+ellipses with R's `coord.ellipse` formula; `ellipse_level` defaults to `0.95`.
+Ellipses require `group` and are skipped for groups with fewer than two samples.
 
 #### `plot_var(comp=(1, 2), cutoff=None, rad_in=0.5, **kwargs)`
 
@@ -284,7 +286,7 @@ selected."`. `rad_in` must lie in `[0, 1]`. X uses a blue circle and Y an orange
 triangle (`color.mixo` defaults). Returns `(fig, ax)`. Alias: `plotVar()`.
 `plot_loadings()` / `plotLoadings()` are separate loading plots (see below).
 
-#### `cim(comp=None, cutoff=0.0, mapping="XY", cluster="none", **kwargs)`
+#### `cim(comp=None, cutoff=0.0, mapping="XY", cluster="none", dist_method="euclidean", clust_method="complete", return_order=False, **kwargs)`
 
 Clustered image map analogous to R `cim.rcc`. For `mapping="XY"` the matrix is
 `cor(X, bisect) @ t(cor(Y, bisect))`, with
@@ -296,10 +298,13 @@ sequence, or the legacy `(k, None)` form for components `1..k`.
 `cutoff` applies only to `"XY"`, first to rows then to columns, and raises
 `"cutoff value very high. No variable was selected."` if empty. `cluster`
 defaults to `"none"` and also accepts `"row"`, `"column"` and `"both"`.
-
-> With clustering, `seaborn.clustermap` uses correlation distance and complete
-> linkage. R additionally reorders dendrograms with
-> `reorder(ddr, rowMeans)`; that exact ordering is not replicated.
+`dist_method` accepts `"euclidean"`, `"correlation"`, `"maximum"`,
+`"manhattan"`, `"canberra"`, `"binary"` and `"minkowski"`; `clust_method`
+accepts `"ward.D"`, `"single"`, `"complete"`, `"average"`, `"mcquitty"`,
+`"median"` and `"centroid"`. Dendrogram leaves are reordered with R's
+`reorder(ddr, rowMeans)` rule. `"ward.D"` has no exact SciPy equivalent and
+raises `NotImplementedError`. With `return_order=True`, returns
+`(fig, ax, {"row": 0-based order or None, "column": ...})`.
 
 #### Pure helpers
 
@@ -310,15 +315,17 @@ The following helpers return values without plotting or printing:
 | `format_rcc(result)` | `print.rcc` text | `str` |
 | `var_coordinates_rcc(result, comp=(1, 2))` | `plotVar.rcc` coordinates | `variable`, `block`, `x`, `y` DataFrame |
 | `indiv_coordinates_rcc(result, comp=(1, 2), rep_space="multi")` | `plotIndiv.rcc` coordinates | `sample`, `block`, `x`, `y` DataFrame |
+| `ellipse_coordinates(x, y, level=0.95, npoints=100)` | `coord.ellipse` | `(100, 2)` ellipse coordinates |
 | `cim_rcc_matrix(result, comp=None, mapping="XY", cutoff=0.0)` | `cim.rcc` matrix | labelled DataFrame |
+| `dendrogram_order(data, weights=None, dist_method="euclidean", clust_method="complete")` | `cim.rcc` reordered leaves | 0-based index array |
 | `loadings_rcc(result, block="X", comp=1, ndisplay=None)` | `selectVar`/`get.name.and.value` | `variable`, `value` DataFrame sorted by decreasing `abs(value)` |
 | `plot_loadings_rcc(...)` | `plotLoadings.rcc` | `(fig, ax)` ordered bars |
 
 `RCCResult` exposes `variable_coordinates()`, `individual_coordinates()`,
 `cim_matrix()` and `loadings_rcc()` wrappers. In mixOmics 6.39.0,
 `plotLoadings.rcc` itself errors because `selectVar.rcc` is not registered; the
-Python helper implements the underlying `selectVar.mixo_pls` ordering and
-documents this difference.
+Python helper implements the underlying `selectVar.mixo_pls` ordering. See
+[`upstream_issue_plotLoadings_rcc.md`](upstream_issue_plotLoadings_rcc.md).
 
 ---
 
@@ -523,6 +530,7 @@ blocks (RCC) versus multi-block/multi-study integration (MINT).
 | `result.plot()` | `plot.rcc` |
 | `result.plot_indiv()` | `plotIndiv.rcc` |
 | `result.plot_var()` | `plotVar.rcc` |
+| `result.plot_loadings()` | `plotLoadings.rcc` (see note) |
 | `result.cim()` | `cim.rcc` |
 | `tune_rcc(...)` | `tune.rcc(...)` |
 | `tune(..., method="rcc")` | `tune(..., method="rcc")` |
@@ -544,14 +552,36 @@ Notable differences:
   `own` and one `opp`.
 - R's `cim.rcc` has no `plot` argument. Use `cim_rcc_matrix()` to obtain values
   without opening a device.
-- `plotLoadings.rcc` errors in mixOmics 6.39.0 (`selectVar.rcc` missing);
-  Python uses the equivalent `get.name.and.value` ordering.
-- `cim` clustering uses seaborn's correlation/complete-linkage clustering and
-  does not reproduce R's `reorder(ddr, rowMeans)` dendrogram ordering.
-- `plot_indiv` does not draw confidence ellipses yet.
+- `plotLoadings.rcc` errors in mixOmics 6.39.0 because `selectVar.rcc` is not
+  registered. Python implements the equivalent `selectVar.mixo_pls` ordering;
+  registering that method in R makes `selectVar()` and `plotLoadings()` work.
+  See [`upstream_issue_plotLoadings_rcc.md`](upstream_issue_plotLoadings_rcc.md).
+- `cim` clustering reproduces R's distance/linkage and
+  `reorder(ddr, rowMeans)` leaf order. `"ward.D"` is the only unsupported
+  method because SciPy has no exact counterpart.
+- `plot_indiv(ellipse=True)` matches R's `coord.ellipse` coordinates to
+  `atol=1e-6`; the ellipse path itself is matplotlib, not R graphics.
 - Array inputs still use `0..n-1` sample names and `X1..Xp`/`Y1..Yq` variable
   names, whereas R defaults to `1..n` and `1..p`/`1..q`. Pass DataFrames to
   align names.
+
+### Final equivalence matrix
+
+| Area | `pythomics` entry point | R reference | Status | Evidence |
+|---|---|---|---|---|
+| Core fit | `rcc` | `rcc` | Exact numerics after per-component sign alignment | `tests/comparison/rcc_vs_r_test.py` |
+| Print / summary | `format_rcc`, `RCCSummary` | `print.rcc`, `summary.rcc` | Values exact; text approximate by design | `rcc_methods_test.py`, fixture tests |
+| Canonical-correlation plot | `plot` | `plot.rcc` | Visual approximation; same data | `rcc_methods_test.py` |
+| Individual coordinates | `indiv_coordinates_rcc` | `plotIndiv.rcc` | Exact | Fixture and live R tests |
+| Individual ellipses | `ellipse_coordinates` | `coord.ellipse` in `plotIndiv.rcc` | Exact at `atol=1e-6` | Fixture tests |
+| Variable coordinates | `var_coordinates_rcc` | `plotVar.rcc` | Exact | Fixture and live R tests |
+| CIM matrix / cutoff | `cim_rcc_matrix` | `cim.rcc` | Exact | Fixture and live R tests |
+| CIM clustering / order | `dendrogram_order`, `cim` | `cim.rcc` | Exact leaf order for all supported distances/linkages | Fixture and unit tests |
+| Loadings | `loadings_rcc` | `selectVar.mixo_pls` / `get.name.and.value` | Exact order and values | Fixture and live R tests |
+| Loading plot | `plot_loadings_rcc` | `plotLoadings.rcc` | R method missing; Python equivalent, verified after registration | Live R oracle |
+| Tuning | `tune_rcc` | `tune.rcc` | Grid/LOO exact; `Mfold` RNG differs by design | `tune_rcc` tests |
+| Explained variance | `explained_variance` | `mixOmics:::explained_variance` | Exact | `rcc_methods_test.py` |
+| Network / arrow plots | not ported | `network.rcc`, `plotArrow.rcc` | Out of scope (X1) | — |
 
 ---
 
@@ -566,7 +596,10 @@ Notable differences:
 - `cim()` now sums the selected components instead of averaging them,
   defaults to `comp=None` (all components), and keeps `(k, None)` as a legacy
   alias for `1..k`. `mapping` supports `"XY"`, `"X"` and `"Y"`, and `cluster`
-  defaults to `"none"`.
+  defaults to `"none"`. New `dist_method`, `clust_method` and `return_order`
+  options follow R's clustering choices and expose the exact 0-based leaf order.
+- `plot_indiv()` gained `ellipse`/`ellipse_level`; ellipses are opt-in so the
+  default rendering is unchanged.
 - `plot_var()` now uses the orthogonalised bisect and the R cutoff rule
   `|x| > cutoff or |y| > cutoff`; the previous raw-variate coordinates and
   filter are removed.
@@ -594,16 +627,18 @@ Notable differences:
   ```
 
 - Tests without R (fixtures): `tests/comparison/rcc_vs_r_test.py`,
-  `tests/comparison/rcc_methods_vs_r_fixture_test.py`,
-  `tests/comparison/tune_rcc_vs_r_test.py`,
+  `tests/comparison/rcc_methods_vs_r_fixture_test.py` (including ellipses and
+  CIM clustering), `tests/comparison/tune_rcc_vs_r_test.py`,
   `tests/comparison/tune_rcc_vs_r_fixture_test.py`.
+- Public API surface: `tests/rcc_api_surface_test.py`.
 - Live tests with R (rpy2 + mixOmics), marked `r_oracle`:
   `tests/comparison/rcc_methods_vs_r_test.py` plus the existing `rcc`/`tune`
   tests.
 
   ```bash
-  pytest -m "not r_oracle" -q
+  pytest -m "not r_oracle and not timing" -q
   pytest -m r_oracle -q
+  pytest -m timing -q
   ```
 
 - Numerical results: see
@@ -626,14 +661,15 @@ Notable differences:
 - **`summary`:** values match the R fixtures, but the rendered text is not
   byte-identical; unique-prefix `what` and corrected `own`/`opp` labels are
   intentional Python differences.
-- **`cim`:** the matrix and cutoff selection match R, but clustering uses
-  seaborn rather than R's dendrogram reordering. Plotting a cutoff-filtered R
-  `cim` can also emit an internal R label-length error while still returning the
+- **`cim`:** the matrix, cutoff selection, distances, linkages and leaf order
+  match R. `"ward.D"` raises `NotImplementedError`; plotting a cutoff-filtered
+  R `cim` can emit an internal R label-length error while still returning the
   matrix, so no `plot` argument is used in the fixtures.
-- **`plotLoadings`:** R 6.39.0 errors for `rcc`; Python follows the underlying
-  loading ordering instead.
+- **`plotLoadings`:** R 6.39.0 errors for `rcc` unless `selectVar.rcc` is
+  registered; Python follows the underlying loading ordering instead.
 - **Plots:** return matplotlib `(fig, ax)`; they do not replicate mixOmics'
-  `lattice`/`ggplot2` styles, and `plot_indiv` has no confidence ellipses yet.
+  `lattice`/`ggplot2` styles. Confidence ellipses (`plot_indiv(ellipse=True)`)
+  use R's exact coordinates but are drawn with matplotlib.
 - **`Mfold` RNG:** with the same seed, R and NumPy permutations differ; pass
   0-based `folds_list` to compare against R.
 - **`tune_rcc`:** ties select the first `expand.grid` cell; R would return a

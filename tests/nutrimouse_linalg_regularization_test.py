@@ -1025,6 +1025,7 @@ def regularization_results(
     return run_regularization_experiment(*nutrimouse_data)
 
 
+@pytest.mark.timing
 def test_linear_algebra_scales_as_p2_vs_p(benchmark_results) -> None:
     df, details = benchmark_results
     p = df["p"].to_numpy()

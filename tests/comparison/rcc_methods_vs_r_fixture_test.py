@@ -17,6 +17,7 @@ import pytest
 
 from pythomics.models.rcc import rcc
 from pythomics.models.rcc_methods import (
+    cim_rcc,
     cim_rcc_matrix,
     cor_pairwise,
     indiv_coordinates_rcc,
@@ -24,6 +25,7 @@ from pythomics.models.rcc_methods import (
     summary_rcc,
     var_coordinates_rcc,
 )
+from pythomics.visualizations._ellipse import ellipse_coordinates
 
 FIXTURE = json.loads(
     (Path(__file__).parent / "r_reference" / "rcc_fixtures.json").read_text(
@@ -181,6 +183,102 @@ def test_plot_indiv_coordinates_match_r(dataset, space):
     _compare(f"{space} x", actual["x"], expected["x"])
     _compare(f"{space} y", actual["y"], expected["y"])
     assert list(actual["block"]) == expected["block"]
+
+
+def _as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _as_comp(value):
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    return tuple(int(item) for item in value)
+
+
+@pytest.mark.parametrize("dataset", ("linnerud", "nutrimouse"))
+@pytest.mark.parametrize(
+    "space", ("XY_variate", "X_variate", "Y_variate", "multi")
+)
+def test_plot_indiv_ellipses_match_r(dataset, space):
+    expected = FIXTURE[dataset]["methods"]["ellipse"]
+    reference = expected[space]
+    labels = np.asarray(expected["group"], dtype=int)
+    levels = [int(value) for value in reference["groups"]]
+    values = _matrix(reference["values"])
+    block_names = _as_list(reference["block_names"])
+    expected_blocks = _as_list(reference["block"])
+    rep_space = space.replace("_", "-")
+    actual = indiv_coordinates_rcc(_fit(dataset), comp=(1, 2), rep_space=rep_space)
+    for block_index, block_name in enumerate(block_names):
+        block = actual[actual["block"] == block_name]
+        block_rows = values[block_index * 100 : (block_index + 1) * 100]
+        assert expected_blocks[block_index * 100 : (block_index + 1) * 100] == [
+            block_name
+        ] * 100
+        for group_index, level in enumerate(levels):
+            mask = labels == level
+            coordinates = ellipse_coordinates(
+                block["x"].to_numpy()[mask],
+                block["y"].to_numpy()[mask],
+                level=reference["level"],
+            )
+            np.testing.assert_allclose(
+                coordinates,
+                block_rows[:, [2 * group_index, 2 * group_index + 1]],
+                atol=1e-6,
+                rtol=0,
+                err_msg=f"{dataset} {space} {block_name} group {level}",
+            )
+
+
+CIM_CLUSTER_CASES = tuple(FIXTURE["linnerud"]["methods"]["cim_cluster"])
+
+
+@pytest.mark.parametrize("dataset", ("linnerud", "nutrimouse"))
+@pytest.mark.parametrize("case", CIM_CLUSTER_CASES)
+def test_cim_cluster_order_and_matrix_match_r(dataset, case):
+    reference = FIXTURE[dataset]["methods"]["cim_cluster"][case]
+    assert "error" not in reference
+    fit = _fit(dataset)
+    matrix = cim_rcc_matrix(
+        fit,
+        comp=_as_comp(reference["comp"]),
+        mapping=reference["mapping"],
+        cutoff=reference["cutoff"],
+    )
+    fig, ax, order = cim_rcc(
+        fit,
+        comp=_as_comp(reference["comp"]),
+        mapping=reference["mapping"],
+        cutoff=reference["cutoff"],
+        cluster=reference["cluster"],
+        dist_method=reference["dist_method"],
+        clust_method=reference["clust_method"],
+        return_order=True,
+    )
+    fig.canvas.draw()
+    expected_rows = reference["row_ind"]
+    if expected_rows is None:
+        assert order["row"] is None
+    else:
+        np.testing.assert_array_equal(
+            np.asarray(expected_rows, dtype=int) - 1, order["row"]
+        )
+        matrix = matrix.iloc[order["row"]]
+    expected_columns = reference["col_ind"]
+    if expected_columns is None:
+        assert order["column"] is None
+    else:
+        np.testing.assert_array_equal(
+            np.asarray(expected_columns, dtype=int) - 1, order["column"]
+        )
+        matrix = matrix.iloc[:, order["column"]]
+    expected_values = _frame_matrix(reference["mat"])
+    np.testing.assert_allclose(
+        matrix.to_numpy(), expected_values, atol=1e-8, rtol=0
+    )
 
 
 @pytest.mark.parametrize("dataset", ("linnerud", "nutrimouse"))

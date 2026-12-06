@@ -20,6 +20,8 @@ from pythomics.models.rcc_methods import (
     loadings_rcc,
     summary_rcc,
 )
+from pythomics.visualizations._cim_cluster import dendrogram_order
+from pythomics.visualizations._ellipse import ellipse_coordinates
 
 
 def _fit():
@@ -163,3 +165,41 @@ def test_loadings_are_sorted_and_respect_ndisplay():
     assert len(loadings_rcc(res, block="X", comp=1, ndisplay=2)) == 2
     with pytest.raises(ValueError, match="between 1 and 2"):
         loadings_rcc(res, comp=3)
+
+
+def test_dendrogram_order_matches_r_reorder_for_small_tree():
+    data = np.array(
+        [
+            [10.0, 10.0, 10.0, 10.0],
+            [10.1, 10.1, 10.1, 10.1],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.1, 0.1, 0.1, 0.1],
+        ]
+    )
+    np.testing.assert_array_equal(
+        dendrogram_order(data, weights=data.mean(axis=1)), [2, 3, 0, 1]
+    )
+    np.testing.assert_array_equal(
+        dendrogram_order(data, weights=np.array([5.0, 1.0, 2.0, 0.0])),
+        [3, 2, 1, 0],
+    )
+
+
+def test_dendrogram_order_rejects_ward_d_and_unknown_methods():
+    data = np.arange(12, dtype=float).reshape(4, 3)
+    with pytest.raises(NotImplementedError, match="ward.D"):
+        dendrogram_order(data, clust_method="ward.D")
+    with pytest.raises(NotImplementedError, match="unsupported dist_method"):
+        dendrogram_order(data, dist_method="unknown")
+
+
+def test_ellipse_coordinates_center_and_shape():
+    x = np.array([0.0, 1.0, 0.0, 1.0])
+    y = np.array([0.0, 0.0, 1.0, 1.0])
+    coordinates = ellipse_coordinates(x, y, level=0.95)
+    assert coordinates.shape == (100, 2)
+    np.testing.assert_allclose(coordinates.mean(axis=0), [0.5, 0.5], atol=0.02)
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        ellipse_coordinates(x, y, level=1.5)
+    with pytest.raises(ValueError, match="at least two"):
+        ellipse_coordinates([0.0], [0.0])

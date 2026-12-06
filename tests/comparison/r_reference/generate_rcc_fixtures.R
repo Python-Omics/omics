@@ -129,6 +129,64 @@ summary_fixture <- function(s) {
   )
 }
 
+ellipse_fixture <- function(fit, group, level = 0.95) {
+  spaces <- c("XY-variate", "X-variate", "Y-variate", "multi")
+  result <- lapply(spaces, function(space) {
+    pdf(NULL)
+    plotted <- plotIndiv(
+      fit, comp = 1:2, rep.space = space, ellipse = TRUE,
+      ellipse.level = level, group = group, style = "graphics"
+    )
+    dev.off()
+    ellipse_df <- plotted$df.ellipse
+    columns <- setdiff(names(ellipse_df), c("Block", "ellipse.level"))
+    list(
+      level = as.numeric(ellipse_df$ellipse.level[1]),
+      groups = as.character(levels(group)),
+      columns = as.character(columns),
+      block = as.character(ellipse_df$Block),
+      block_names = unique(as.character(ellipse_df$Block)),
+      values = m2list(as.matrix(ellipse_df[, columns, drop = FALSE]))
+    )
+  })
+  setNames(result, gsub("-", "_", spaces))
+}
+
+cim_cluster_fixture <- function(fit, comp, mapping, cluster,
+                                dist_method = c("euclidean", "euclidean"),
+                                clust_method = c("complete", "complete"),
+                                cutoff = 0) {
+  pdf(NULL)
+  result <- tryCatch({
+    capture.output(
+      fitted <- suppressWarnings(suppressMessages(cim(
+        fit, comp = comp, mapping = mapping, cluster = cluster,
+        dist.method = dist_method, clust.method = clust_method,
+        cutoff = cutoff
+      ))),
+      type = "message"
+    )
+    fitted
+  }, error = function(e) list(error = conditionMessage(e)),
+  finally = dev.off())
+  if (!is.null(result$error)) {
+    return(list(error = result$error))
+  }
+  list(
+    comp = v(comp),
+    mapping = mapping,
+    cluster = cluster,
+    dist_method = as.character(dist_method),
+    clust_method = as.character(clust_method),
+    cutoff = as.numeric(cutoff),
+    row_ind = if (is.null(result$rowInd)) NA_integer_ else as.integer(result$rowInd),
+    col_ind = if (is.null(result$colInd)) NA_integer_ else as.integer(result$colInd),
+    mat = mat_fixture(result$mat),
+    row_names = as.character(result$row.names),
+    col_names = as.character(result$col.names)
+  )
+}
+
 methods_fixture <- function(X, Y, fit, lambdas) {
   summary_plain <- summary_fixture(summary(fit))
   summary_cut <- tryCatch(
@@ -145,33 +203,38 @@ methods_fixture <- function(X, Y, fit, lambdas) {
     comp_1_2 = 1:2,
     comp_all = seq_len(fit$ncomp)
   )
+  quiet_cim <- function(expr) {
+    result <- NULL
+    capture.output(result <- force(expr), type = "message")
+    result
+  }
   cim_comp <- lapply(cim_comp_specs, function(comp) {
     tryCatch({
       pdf(NULL)
-      mat_fixture(cim(fit, comp = comp, cluster = "none")$mat)
+      quiet_cim(mat_fixture(cim(fit, comp = comp, cluster = "none")$mat))
     }, error = function(e) list(error = conditionMessage(e)),
     finally = dev.off())
   })
   cim_cutoff <- tryCatch({
     pdf(NULL)
-    mat_fixture(cim(fit, comp = 1:2, cutoff = 0.5, cluster = "none")$mat)
+    quiet_cim(mat_fixture(cim(fit, comp = 1:2, cutoff = 0.5, cluster = "none")$mat))
   }, error = function(e) list(error = conditionMessage(e)),
   finally = dev.off())
   cim_error <- tryCatch({
     pdf(NULL)
-    cim(fit, comp = 1:2, cutoff = 0.99, cluster = "none")
+    quiet_cim(cim(fit, comp = 1:2, cutoff = 0.99, cluster = "none"))
     "no error"
   }, error = function(e) conditionMessage(e),
   finally = dev.off())
   cim_mapping_x <- tryCatch({
     pdf(NULL)
-    mat_fixture(cim(fit, comp = 1:2, mapping = "X", cutoff = 0.5,
-                     cluster = "none")$mat)
+    quiet_cim(mat_fixture(cim(fit, comp = 1:2, mapping = "X", cutoff = 0.5,
+                              cluster = "none")$mat))
   }, error = function(e) list(error = conditionMessage(e)),
   finally = dev.off())
   cim_mapping_y <- tryCatch({
     pdf(NULL)
-    mat_fixture(cim(fit, comp = 1:2, mapping = "Y", cluster = "none")$mat)
+    quiet_cim(mat_fixture(cim(fit, comp = 1:2, mapping = "Y", cluster = "none")$mat))
   }, error = function(e) list(error = conditionMessage(e)),
   finally = dev.off())
 
@@ -223,6 +286,29 @@ methods_fixture <- function(X, Y, fit, lambdas) {
   }, error = function(e) conditionMessage(e),
   finally = dev.off())
 
+  ellipse_group <- factor(rep(1:3, length.out = nrow(X)))
+  ellipse <- ellipse_fixture(fit, ellipse_group)
+  ellipse$group <- as.integer(ellipse_group)
+
+  cluster_cases <- list(
+    xy_both = list(comp = 1:2, mapping = "XY", cluster = "both"),
+    xy_row = list(comp = 1:2, mapping = "XY", cluster = "row"),
+    xy_column = list(comp = 1:2, mapping = "XY", cluster = "column"),
+    xy_both_comp1 = list(comp = 1L, mapping = "XY", cluster = "both"),
+    xy_both_corr = list(
+      comp = 1:2, mapping = "XY", cluster = "both",
+      dist_method = c("correlation", "correlation")
+    ),
+    x_both = list(comp = 1:2, mapping = "X", cluster = "both"),
+    y_both = list(comp = 1:2, mapping = "Y", cluster = "both")
+  )
+  cim_cluster <- setNames(lapply(cluster_cases, function(spec) {
+    do.call(
+      cim_cluster_fixture,
+      c(list(fit = fit), spec)
+    )
+  }), names(cluster_cases))
+
   list(
     ncomp = as.integer(fit$ncomp),
     lambdas = v(lambdas),
@@ -248,6 +334,8 @@ methods_fixture <- function(X, Y, fit, lambdas) {
     ),
     plotvar = plotvar,
     plotindiv = plotindiv,
+    ellipse = ellipse,
+    cim_cluster = cim_cluster,
     loadings = loadings,
     notes = list(
       summary_has_ncomp_arg = FALSE,

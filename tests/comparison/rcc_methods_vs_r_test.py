@@ -9,6 +9,7 @@
 """Live rpy2 comparison of RCC summary/plot methods against R/mixOmics."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from pythomics.models.rcc import rcc
@@ -129,3 +130,68 @@ def test_rcc_methods_match_live_r(dataset, x_expr, y_expr, lambda1, lambda2):
         py_var["x"].to_numpy(),
         atol=1e-12,
     )
+
+
+@pytest.mark.r_oracle
+@pytest.mark.parametrize(
+    ("dataset", "x_expr", "y_expr", "lambda1", "lambda2"),
+    (
+        (
+            "linnerud",
+            "as.matrix(linnerud$exercise)",
+            "as.matrix(linnerud$physiological)",
+            0.1,
+            0.1,
+        ),
+        (
+            "nutrimouse",
+            "as.matrix(nutrimouse$lipid)",
+            "as.matrix(nutrimouse$gene)",
+            0.064,
+            0.008,
+        ),
+    ),
+)
+def test_plot_loadings_with_registered_selectvar_rcc_matches_r(
+    dataset, x_expr, y_expr, lambda1, lambda2
+):
+    R, rmat = _r_bridge()
+    X = np.array(R(x_expr), dtype=float, copy=True)
+    Y = np.array(R(y_expr), dtype=float, copy=True)
+    x_names = [str(name) for name in R("colnames")(R(x_expr))]
+    y_names = [str(name) for name in R("colnames")(R(y_expr))]
+    R.assign("rcc_X", rmat(X))
+    R.assign("rcc_Y", rmat(Y))
+    R(f"colnames(rcc_X) <- colnames({x_expr})")
+    R(f"colnames(rcc_Y) <- colnames({y_expr})")
+    rfit = R("rcc")(R("rcc_X"), R("rcc_Y"), ncomp=3, lambda1=lambda1, lambda2=lambda2)
+    pyfit = rcc(
+        pd.DataFrame(X, columns=x_names),
+        pd.DataFrame(Y, columns=y_names),
+        ncomp=3,
+        lambda1=lambda1,
+        lambda2=lambda2,
+    )
+    for block, attr in (("X", "variates_x"), ("Y", "variates_y")):
+        r_var = np.asarray(rfit.rx2("variates").rx2(block), dtype=float)
+        _, aligned = _align_sign(r_var, getattr(pyfit, attr))
+        setattr(pyfit, attr, aligned)
+        coef_attr = "xcoef" if block == "X" else "ycoef"
+        r_coef = np.asarray(rfit.rx2("loadings").rx2(block), dtype=float)
+        _, aligned_coef = _align_sign(r_coef, getattr(pyfit, coef_attr))
+        setattr(pyfit, coef_attr, aligned_coef)
+
+    R("selectVar.rcc <- mixOmics:::selectVar.mixo_pls")
+    selected = R("selectVar")(rfit, comp=1)
+    for block in ("X", "Y"):
+        R("pdf(NULL)")
+        contributions = R("plotLoadings")(rfit, comp=1, block=block)
+        R("dev.off()")
+        expected = contributions.rx2(block)
+        names = [str(name) for name in selected.rx2(block).rx2("name")]
+        values = np.asarray(expected.rx2("importance"), dtype=float)
+        actual = loadings_rcc(pyfit, block=block, comp=1)
+        assert [str(name) for name in actual["variable"]] == names
+        np.testing.assert_allclose(
+            actual["value"].to_numpy(), values, atol=1e-8, rtol=0
+        )

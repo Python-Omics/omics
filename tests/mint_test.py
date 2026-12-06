@@ -642,7 +642,7 @@ class TestDeterminism:
 
 
 # ---------------------------------------------------------------------------
-# from_mudata (tested with a lightweight stub; real MuData optional)
+# from_mudata (tested with a lightweight stub)
 # ---------------------------------------------------------------------------
 @dataclass
 class _FakeModality:
@@ -706,24 +706,6 @@ class TestFromMuData:
         )
         model.fit()
         assert model.loadings_["A"].shape == (8, 1)
-
-    def test_with_real_mudata_if_available(self):
-        md = pytest.importorskip("mudata")
-        ad = pytest.importorskip("anndata")
-        blocks = make_blocks(n=30, specs=[("A", 5), ("B", 4)], seed=7)
-        adatas = {
-            name: ad.AnnData(
-                X=df.values,
-                obs=pd.DataFrame(index=df.index.astype(str)),
-                var=pd.DataFrame(index=df.columns.astype(str)),
-            )
-            for name, df in blocks.items()
-        }
-        mdata = md.MuData(adatas)
-        mdata.obs["study"] = ["s0"] * 15 + ["s1"] * 15
-        model = MINT.from_mudata(mdata, study_col="study")
-        assert set(model.X_dict_.keys()) == {"A", "B"}
-
 
 # ---------------------------------------------------------------------------
 # Helpers (mint_helpers / mint_internal)

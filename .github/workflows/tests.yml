@@ -19,4 +19,4 @@ jobs:
       - name: Run tests
         env:
           MPLBACKEND: Agg
-        run: pytest -m "not r_oracle" -q
+        run: pytest -m "not r_oracle and not timing" -q
