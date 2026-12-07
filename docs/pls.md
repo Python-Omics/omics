@@ -34,6 +34,7 @@ result class with `is_da == True`.
 - [Utility functions](#utility-functions)
 - [Algorithm and R compatibility](#algorithm-and-r-compatibility)
 - [Equivalence matrix](#equivalence-matrix)
+- [Missing values](#missing-values)
 - [Verification](#verification)
 - [Limitations and out of scope](#limitations-and-out-of-scope)
 - [Common errors](#common-errors)
@@ -57,6 +58,7 @@ from pythomics.models import (
     splsda,
     unmap,
 )
+from pythomics.tools import impute_nipals, nipals
 ```
 
 The core computation requires only `numpy` and `pandas`.
@@ -332,6 +334,21 @@ Supports `"none"` and `"CLR"`. CLR is computed row-wise after adding `offset`.
 Input must be non-negative without missing values. A single-column matrix
 returns zeros.
 
+### `nipals` and `impute_nipals`
+
+```python
+from pythomics.tools import impute_nipals, nipals
+
+decomposition = nipals(X, ncomp=2)
+completed = impute_nipals(X, ncomp=2)
+```
+
+`nipals` returns a dictionary with `eig`, `t`, and `p`, and accepts partially
+missing numeric matrices. `impute_nipals` reconstructs the matrix from those
+components and replaces only the NaN entries. If X has no NaNs it logs the
+mixOmics message and returns an unchanged copy. Entirely missing rows or columns
+are rejected, matching `mixOmics::nipals`.
+
 ---
 
 ## Algorithm and R compatibility
@@ -387,6 +404,9 @@ measured nutrimouse example and driver-level diagnostics.
 | `predict` for PLS/sPLS and DA `dist="all"` | Verified | Fixture predictions include responses, variates, coefficients, centroids, and class labels. |
 | `select_var`, `vip`, `print`, regression `summary` | Verified | Compared to R fixtures and live R tests. |
 | Near-zero variance filtering and CLR | Verified | `linnerud` NZV case and real compositional `diverse.16S` data. |
+| Numeric NaN in two-block PLS/sPLS and NaN in prediction data | Verified | R-compatible centering/scaling, masked projections, prediction, and output behavior; see the NaN contract below. |
+| PLS-DA/sPLS-DA with NaN predictors | Verified | Finite latent outputs; class vectors with missing labels are rejected with R's message. |
+| `nipals` and `impute_nipals` | Verified | Decomposition and imputed entries agree with the live R oracle within `1e-6`. |
 | Python DA `summary()` | Extension | Python returns `PLSSummary`; R `summary.plsda` errors with `argument of length 0`. |
 | Python result containers and 0-based NZV positions | Extension | Python dictionaries, arrays, DataFrames, and 0-based positions expose equivalent values with Python-native structure. |
 | `keep_y` for DA models | Not applicable | DA response is a class vector converted to its indicator matrix; `splsda` exposes `keep_x`. |
@@ -394,64 +414,171 @@ measured nutrimouse example and driver-level diagnostics.
 
 ---
 
+## Missing values
+
+This table is the contract for deterministic NaN fixtures and live R-oracle
+tests. The numeric matrices use the patterns
+`((i * 7 + j * 13) % 17) == 0` (about 5%) and
+`((i * 7 + j * 13) % 5) == 0` (20%), with one-based R row/column indices. The
+fixtures set the R random seed to 2025 for each fit.
+
+| Case | Observed behavior in R/mixOmics 6.39.0 | Python verification |
+|---|---|---|
+| `pls`/`spls`: NaN in numeric X, numeric Y, or both; about 5%/20%; `scale=TRUE/FALSE` | Fit succeeds. X/Y and `input.X` retain the original missing positions. Iterative variates and loadings are finite for the tested patterns. | 12 deterministic cases plus mode/sparse variants in `pls_nan_fixtures.json`; equal-NaN numerical comparison. |
+| Entirely NaN row in X or Y | Fit succeeds; missing row is represented by zero during iterative products, and variates/loadings remain finite in the tested case. | `pls_X_all_nan_row`, `pls_Y_all_nan_row`. |
+| Entirely NaN column in X | Fit succeeds; the X column remains missing and has zero effective loading. `mat.c` is NaN for that predictor on each component because its observed-score denominator is zero. | `pls_X_all_nan_column`; NaN positions are compared explicitly. |
+| Entirely NaN column in numeric Y | Fit succeeds; Y preserves the missing column. The measured R fixture has one sign reversal (component 1 in X and Y); other outputs are compared after only that declared sign adjustment. | `pls_Y_all_nan_column`. |
+| Constant X variable with one NaN | With `scale=TRUE`, R warns `the standard deviation is zero` and sets the processed column to zero while retaining the NaN in `input.X`. With `scale=FALSE`, the NaN remains in processed X. | `pls_constant_one_na` and `pls_constant_one_na_no_scale`. |
+| `near.zero.var=TRUE` with the constant/missing feature | `nearZeroVar` removes the feature and reports its one-based position; the model warns about resetting predictors. An all-NaN column is also classified as zero variance. | `pls_constant_one_na_nzv`; Python positions are zero-based. |
+| `ncomp=10` with six X variables and 20 samples | R warns `Reset maximum number of variates 'ncomp' to ncol(X) = 6.` and fits six components. | `test_high_ncomp_with_nan_matches_live_r_clamping`. |
+| `plsda`/`splsda` with NaN X and valid classes | Fit succeeds; class indicator Y is complete and score/loadings outputs are finite for the deterministic case. | `plsda_X_5`, `splsda_X_5`. |
+| NaN in the DA class vector | R errors: `Unmapped Y contains samples with no associated class. May be caused by NAs in input Y vector`. | Same Python error tested for both `plsda` and `splsda`. |
+| CLR input containing NaN | R errors: `For CLR transformation, data must be non-negative with no missing values` (with surrounding newlines). | Same error is asserted. |
+| NaN in `predict` newdata, with or without NaN in training X | R accepts the input; after training centering/scaling the missing entries are set to zero for matrix products. Returned prediction/variates/coefficients are finite for the tested data. | Regression and DA fixtures compare predictions directly; DA covers `dist="all"` and each individual distance. |
+| `vip`, `selectVar`, and `summary` on regression models fitted with NaN | R methods execute; VIP/selected loading values and pairwise-complete communalities/redundancy are finite for the tested partial-missing pattern. | Compared with live R in `test_nan_vip_select_var_and_summary_match_live_r`. |
+| `summary(plsda)` on an X-NaN model | R errors with `argument of length 0`; this is the same existing DA-summary limitation as complete data. | Python `summary()` remains available as an extension. |
+| `nipals` with complete or partially missing data | Returns `eig`, `t`, and `p`; partial NaNs are handled without pre-imputation. Entirely missing rows or columns error: `some rows or columns are entirely missing. Remove those before running pca.` | Unit and fixture/live tests compare all decomposition outputs. |
+| `impute.nipals` with no missing data | Prints `no missing values in 'X' to impute` and returns X unchanged. | Python returns an equal copy and logs the corresponding message. |
+| `impute.nipals` with NaN and low `ncomp` | Emits message `consider high 'ncomp' for more accurate imputation of the missing values.` and still imputes. For the deterministic 5×4 example, cell `(2,3)` with `ncomp=2` becomes `5.001201817` in R. | Imputed values and positions match R within `1e-6`; the `ncomp=4` fixture is also compared. |
+
+For `nearZeroVar`, missing observations are omitted when computing frequencies
+and unique values, while `percentUnique` uses the full row count. The motor
+replaces missing residual entries with zero for iteration but retains the
+original missing values in the exposed processed/input matrices.
+
+---
+
 ## Verification
 
-- R reference: `mixOmics` 6.39.0, commit
-  `b46a71a431d95435da6578ea4652b5e7dec69132`; R 4.6.1.
-- Fixtures are generated by
-  `tests/comparison/r_reference/generate_pls_fixtures.R` into one JSON file per
-  dataset. Large datasets use deterministic feature subsets in fixtures:
-  40 of 2308 `srbct` genes and 60 of 1674 `diverse.16S` TSS features. Live
-  `r_oracle` tests use complete datasets.
-- Regenerate fixtures:
+- Fixed R reference: `mixOmics` 6.39.0, commit
+  `b46a71a431d95435da6578ea4652b5e7dec69132`; R 4.6.1. The repository and
+  reference commit were checked before implementation.
+
+### Part A — Complete: Yes
+
+- `A0`: model/utility implementation committed as `ad5b85c`.
+- `A1`: method tests moved to `tests/pls_methods_test.py`, commit `62307b6`.
+- `A2`: 24 R fixture cases span `linnerud`, `nutrimouse`, `srbct`, and
+  `diverse16S`; see commits `85325db`, `1921002`, and `c2f2bb7`. DA predictions
+  use `dist="all"`; the complete `srbct`/`diverse.16S` matrices are exercised
+  by live R tests.
+- `A3`: signs are measured before alignment and asserted case-by-case; commits
+  `a119a42`, `bff03c0`, and `f160b19`.
+- `A4`: comparison script/notebook created and notebook executed; commits
+  `b5893bb` and `d112257`. Plots/tables are written under
+  `results/pls_r_vs_python/`.
+- `A5`: compatibility table and README PLS section committed in `deffba3`.
+- Prior measured PLS fixture maximum after only declared sign adjustments:
+  `1.14e-13`, below `atol=1e-6`, `rtol=0`.
+
+### Part B — Complete: Yes
+
+- `B0`: the preceding [Missing values](#missing-values) table records executed
+  R outcomes/errors and is the contract for the fixtures.
+- `B1`: commit `b5beeea` adds mask-aware, single-study two-block iteration,
+  projections, deflation, `mat.c`, and `all_outputs` handling. `handle_missing`
+  is enabled only by the PLS path; no-NaN PLS fixture values still match their
+  references, and the MINT unit suite remained green.
+- `B2–B3`: commit `5bd8b2f` aligns DA class-NA errors, NaN training/newdata
+  prediction, and `vip`/`select_var`/`summary` behavior.
+- `B4`: commit `65f4ef1` adds `nipals` and `impute_nipals`; no-NaN NIPALS outputs
+  and deterministic imputation agree with R.
+- `B5`: 28 deterministic model cases plus NIPALS/imputation references are
+  generated by `tests/comparison/r_reference/generate_pls_nan_fixtures.R`;
+  R seed 2025 is reset per model fit. `pls_nan_fixtures.json` is 400,145 bytes.
+  Fixture/live tests, the notebook's Missing values section, and this contract
+  are committed in `e4435ed`; the R generator SPDX header is in `8da98bf`.
+- MINT multi-study, block/MINT/DIABLO, RCC, and PCA behavior was not changed.
+
+### Maximum absolute differences by output
+
+PLS-family fixture outputs are compared after applying only declared component
+sign flips. Missing-value outputs use `equal_nan=True`; all numeric comparisons
+use `atol=1e-6`, `rtol=0`.
+
+| Part A output | Max `|R − Python|` |
+|---|---:|
+| `predict_variates` | `1.14e-13` |
+| `variates_Y` | `4.98e-14` |
+| `loadings_X` | `4.13e-14` |
+| `variates_X` | `3.75e-14` |
+| `X` | `3.69e-14` |
+| `loadings_star_X` | `2.96e-14` |
+| `predict` | `2.85e-14` |
+| `predict_centroids` | `6.67e-15` |
+| `mat.c` | `2.00e-15` |
+| `prop_expl_var_Y` | `2.00e-15` |
+| `loadings_Y` | `1.92e-15` |
+| `loadings_star_Y` | `1.89e-15` |
+| `predict_B.hat` | `1.69e-15` |
+| `ind.mat` | `6.67e-16` |
+| `prop_expl_var_X` | `5.56e-16` |
+| `Y` | `0` |
+
+| Part B output | Max `|R − Python|` |
+|---|---:|
+| `variates_Y` | `2.63e-14` |
+| `imputed_matrix` | `7.11e-15` |
+| `prop_expl_var_Y` | `1.84e-15` |
+| `variates_X` | `1.78e-15` |
+| `predict_variates` | `1.56e-15` |
+| `X`, `mat.c` | `8.89e-16` |
+| `loadings_star_X`, `nipals_p` | `7.78e-16` |
+| `Y` | `6.67e-16` |
+| `loadings_X` | `6.67e-16` |
+| `loadings_Y`, `loadings_star_Y` | `5.84e-16` |
+| `predict_centroids` | `5.56e-16` |
+| `nipals_t` | `4.45e-16` |
+| `predict_B.hat` | `3.96e-16` |
+| `prop_expl_var_X` | `3.34e-16` |
+| `predict` | `2.78e-16` |
+| `input_X`, `input_Y`, `ind.mat`, `nipals_eig` | `0` |
+
+### Sign flips measured before alignment
+
+- Part A fixtures: all cases have zero flips except `nutrimouse/plsda`, where
+  X and Y component 2 flip. Complete-data live `srbct/plsda` also flips
+  component 2 in X and Y; its deterministic 40-gene fixture subset does not.
+- Part B fixtures: all 28 PLS-family cases have one flip in both X and Y on
+  component 2, except `pls_Y_all_nan_column`, which flips component 1 in both
+  blocks. `nipals`/imputation fixtures have zero sign flips.
+- The SVD diagnosis for Part A `nutrimouse/plsda`: first and second R/Python
+  residual cross-products differ by at most `1.42e-14` and `2.49e-14`. R uses
+  `rARPACK::svds` for cross-products with more than three columns. On the second
+  residual its U/V signs have dot products `−1` against R full `svd` and SciPy
+  `gesdd`/`gesvd`; that iterative-SVD sign choice accounts for the observed
+  component-2 reversal. The pinned run does not reproduce the component-1
+  inversion mentioned in an earlier review. PLS keeps `normalize_svd_sign=False`.
+- Paired sign reversals leave predictions/class labels, VIP, explained-variance
+  magnitudes, and communalities/redundancy invariant. Variates, loadings,
+  `loadings.star`, `mat.c`, selected loading values, prediction variates, and
+  centroids are sign-sensitive.
+
+### Test and artifact evidence
+
+- `pytest tests -q -m "not r_oracle and not timing"`: 489 passed, 75 deselected,
+  1 xfailed.
+- `pytest -m r_oracle -q`: 73 passed, 491 deselected, 1 xfailed.
+- `compileall` and SPDX header checks passed for the new Python files.
+- No-NaN regression checks: 24 Part A fixture cases and 98 MINT tests passed;
+  the PCA tests passed (2 tests).
+- Focused NaN checks: 30 fixture cases, 41 live NaN-oracle checks, 21 model
+  unit tests, 43 methods tests, and 6 NIPALS unit tests passed.
+- Required commands:
 
   ```bash
-  Rscript tests/comparison/r_reference/generate_pls_fixtures.R \
-    tests/comparison/r_reference
+  pytest tests -q -m "not r_oracle and not timing"
+  pytest -m r_oracle -q
+  python -m compileall -q pythomics tests
   ```
 
-- Fixture coverage: 24 fitted cases across `linnerud`, `nutrimouse`, `srbct`,
-  and `diverse16S`, including PLS/sPLS modes and scales, DA predictions with
-  `dist="all"`, near-zero variance, and CLR.
-- Before sign adjustment, one component differs in `nutrimouse/plsda`: the
-  second component of both X and Y variates. All other fixture cases have zero
-  sign-flipped columns. This pinned run measures component 2; it does not
-  reproduce the component-1 inversion reported in an earlier review.
-- The complete-data live oracle also measures one sign-flipped component in
-  `srbct/plsda` (component 2 in both X and Y); the deterministic 40-gene fixture
-  subset has no sign flip for this case.
-- SVD diagnosis for `nutrimouse/plsda`: the first R/Python cross-product
-  matrices differ by at most `1.42e-14`; the second residual matrices differ by
-  at most `2.49e-14`. On the first residual, R `svds` and SciPy `gesdd`/`gesvd`
-  singular vectors have dot products `+1` for both U and V. On the second
-  residual, R `svds` has dot products `-1` for U and V relative to R full `svd`
-  and SciPy `gesdd`/`gesvd`; this iterative-SVD sign choice accounts for the
-  measured component-2 sign reversal. No global deterministic sign rule is
-  applied in the PLS path.
-- The paired sign reversal leaves predicted responses/class labels, VIP,
-  explained-variance magnitudes, and communalities/redundancy invariant. Signed
-  variates, loadings, `loadings.star`, `mat.c`, selected loading values,
-  prediction variates, and centroids are sign-sensitive.
-- Maximum fixture absolute difference after applying only the declared sign
-  flip: `1.14e-13` (tolerance `atol=1e-6`, `rtol=0`). Full dataset dimensions
-  are `linnerud` 20×3/20×3, `nutrimouse` genes 40×120, `srbct` 63×2308, and
-  `diverse.16S` TSS 162×1674.
-- Verification run: 24 fixture comparisons passed; the non-`r_oracle`,
-  non-timing suite reported 425 passed and 1 xfailed; the live `r_oracle` suite
-  reported 32 passed and 1 xfailed. The environment-sensitive timing marker
-  passed once, then failed twice on the unrelated `time_gram_form` slope
-  threshold (measured 1.387 and 1.385; required `>1.5`).
-- The comparison notebook writes tables and plots to
-  `results/pls_r_vs_python/`:
-  [`pls_r_vs_python.ipynb`](../tests/comparison/pls_r_vs_python.ipynb).
-- Test commands:
-
-  ```bash
-  python -m pytest -m "not r_oracle and not timing" -q
-  python -m pytest -m r_oracle -q
-  python -m pytest -m timing -q
-  python -m pytest tests/comparison/pls_vs_r_fixture_test.py -q
-  ```
+- SPDX scan checked all 18 changed Python files; every file has the
+  `AGPL-3.0-only` identifier. (`reuse lint` is not installed in this runtime.)
+- Complete R dataset dimensions: `linnerud` X/Y 20×3, `nutrimouse` genes
+  40×120, `srbct` genes 63×2308, and `diverse.16S` TSS 162×1674.
+- Notebook:
+  [`pls_r_vs_python.ipynb`](../tests/comparison/pls_r_vs_python.ipynb), executed
+  using `jupyter nbconvert --execute --inplace`.
 
 ---
 
@@ -459,15 +586,14 @@ measured nutrimouse example and driver-level diagnostics.
 
 The following mixOmics features are not implemented for PLS:
 
-- missing-value (`NaN`) handling;
 - multilevel decomposition (`multilevel`);
 - PLS visualization (`plotIndiv`, `plotVar`, `plotLoadings`, `cim`, `network`);
-- tuning and performance (`perf`, `tune`, `auroc`, `confusion`);
-- block/mint/DIABLO integration (`block.pls`, `mint.pls`, `wrapper.mint`);
+- tuning and performance (`perf`, `tune`, `auroc`, `get.BER`,
+  `get.confusion_matrix`), including their NaN behavior;
+- NaN handling in MINT multi-study, DIABLO, block PLS, or MINT PLS; NaN support
+  is scoped to the single-study two-block PLS family;
 - ILR and other log-ratio transformations beyond CLR.
-
-The two-block PLS engine is shared with MINT; this module does not modify MINT
-behavior.
+- packaging changes to `requires-python` and CI changes.
 
 ---
 
