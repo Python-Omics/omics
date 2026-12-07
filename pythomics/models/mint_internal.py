@@ -92,13 +92,32 @@ def _column_correlations(X, Y):
         return (Xc.T @ Yc) / denom
 
 
+def _missing_aware_projection(A, loading, is_na_A, ind_NA):
+    """Project rows using only observed coordinates, as mixOmics does."""
+    A = np.asarray(A, dtype=float)
+    loading = np.asarray(loading, dtype=float).ravel()
+    is_na_A = np.asarray(is_na_A, dtype=bool)
+    scores = A @ loading
+    denominator = np.full(A.shape[0], loading @ loading, dtype=float)
+    rows = np.asarray(ind_NA, dtype=int)
+    if rows.size:
+        observed_loadings = np.broadcast_to(loading, (rows.size, loading.size)).copy()
+        observed_loadings[is_na_A[rows]] = 0.0
+        denominator[rows] = np.sum(observed_loadings ** 2, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scores = scores / denominator
+    scores[np.isnan(scores)] = 0.0
+    return scores
+
+
 def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", scale=True, init="svd.single", tol=1e-6, 
                         mode="canonical", max_iter=100, study=None, keepA=None, penalty=None, all_outputs=False, tau=None,
-                        normalize_svd_sign=True):
+                        normalize_svd_sign=True, handle_missing=False):
     """
     **notas**
     - solo one.model=TRUE en R, para el modo multi modelo aun falta tune.mint 
-    - se asume ningun bloque con NaN
+    - handle_missing enables mixOmics-compatible missing-value handling for the
+      two-block, single-study PLS path.
     - sin 'all_outputs' extendido (AVE, prop_expl_var, loadings.Astar, mat.c)
     (all_outputs=True calcula solo AVE_inner por ahora).
 
@@ -153,6 +172,28 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
     A = [mc.data for mc in mean_centered]
     levels = mean_centered[0].levels
 
+    misdata = [False] * J
+    is_na_A = [None] * J
+    ind_NA = [None] * J
+    ind_NA_col = [None] * J
+    misdata_all = False
+    if handle_missing:
+        misdata = [bool(np.isnan(block).any()) for block in A]
+        misdata_all = any(misdata)
+        if misdata_all:
+            is_na_A = [
+                np.isnan(block) if misdata[q] else None
+                for q, block in enumerate(A)
+            ]
+            ind_NA = [
+                np.flatnonzero(mask.any(axis=1)) if mask is not None else None
+                for mask in is_na_A
+            ]
+            ind_NA_col = [
+                np.flatnonzero(mask.any(axis=0)) if mask is not None else None
+                for mask in is_na_A
+            ]
+
     pjs = [a.shape[1] for a in A]
     R = [a.copy() for a in A]
     N = max(ncomp)
@@ -191,6 +232,10 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
         mat_c = np.zeros((pjs[0], N))
 
     for comp in range(N):  # comp: 0-index
+        if misdata_all:
+            for q in range(J):
+                if misdata[q]:
+                    R[q][is_na_A[q]] = 0.0
         loadings_init = initialisation_by_svd(
             R, indY=indY, init=init, normalize_sign=normalize_svd_sign
         )
@@ -200,6 +245,7 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
             result = sparse_mint_block_iteration(
                 R, design, study, loadings_init, keepA=keepA_comp, penalty=penalty,
                 scheme=scheme, max_iter=max_iter, tol=tol, all_outputs=all_outputs,
+                misdata=misdata, is_na_A=is_na_A, ind_NA=ind_NA,
             )
         else:
             result = sparse_rgcca_iteration(
@@ -225,13 +271,29 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
 
         if mat_c is not None:
             t_comp = result.variates_A[:, 0]
-            mat_c[:, comp] = (R[0].T @ t_comp) / (t_comp @ t_comp)
+            if misdata[0]:
+                x_residual = np.where(is_na_A[0], 0.0, R[0])
+                numerator = x_residual.T @ t_comp
+                denominator = np.full(R[0].shape[1], t_comp @ t_comp)
+                missing_columns = ind_NA_col[0]
+                if missing_columns.size:
+                    observed = ~is_na_A[0][:, missing_columns]
+                    denominator[missing_columns] = np.sum(
+                        observed * (t_comp[:, None] ** 2), axis=0
+                    )
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    mat_c[:, comp] = numerator / denominator
+            else:
+                mat_c[:, comp] = (R[0].T @ t_comp) / (t_comp @ t_comp)
 
         # deflacion, si no es el ultimo componente
         if N != 1 and comp != N - 1:
             resdefl, pdefl = defl_select(
                 result.variates_A, R, nncomp=ndefl, nn=comp + 1, nbloc=J,
                 indY=indY, mode=mode, aa=result.loadings_A,
+                misdata=misdata if misdata_all else None,
+                is_na_A=is_na_A if misdata_all else None,
+                ind_NA=ind_NA_col if misdata_all else None,
             )
             R = resdefl
             pdefl_current = pdefl
@@ -359,7 +421,8 @@ def _g(x, scheme):
 
 
 def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalty=None, scheme="horst", max_iter=100, 
-                                tol=1e-6, all_outputs=False):
+                                tol=1e-6, all_outputs=False, misdata=None,
+                                is_na_A=None, ind_NA=None):
     """
     Algoritmo iterativo tipo NIPALS/SGCCA adaptado para múltiples estudios: 
     en cada iteracion, el "loading" de cada bloque se calcula como la suma de 
@@ -367,9 +430,6 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
     (A_split[q][estudio].T @ Z_split[estudio]) 
     en vez de una sola pasada sobre todos los datos [mint evita que el efecto de 
     estudio/batch contamine la direccion encontrada].
-
-    *** x ahora se asume que ningun bloque tiene NaN ***
-    (en R el manejo d datos faltantes es en otra fase)
 
     Param:
     A: list de np.ndarray, longitud J; bloques de datos (residuos actuales, ya centrados por estudio)
@@ -389,6 +449,12 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
     J = len(A)
     n = A[0].shape[0]
     pjs = [a.shape[1] for a in A]
+    if misdata is None:
+        misdata = [False] * J
+    if is_na_A is None:
+        is_na_A = [None] * J
+    if ind_NA is None:
+        ind_NA = [None] * J
 
     if penalty is not None:
         penalty = [pen * np.sqrt(p) if pen is not None else None
@@ -407,7 +473,12 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
     # inicializacion de variates.A con los loadings iniciales, luego
     # se normalizan los loadings (en ese orden, igual que R)
     for q in range(J):
-        variates_A[:, q] = A[q] @ loadings_A[q]
+        if misdata[q]:
+            variates_A[:, q] = _missing_aware_projection(
+                A[q], loadings_A[q], is_na_A[q], ind_NA[q]
+            )
+        else:
+            variates_A[:, q] = A[q] @ loadings_A[q]
         loadings_A[q] = l2_norm(loadings_A[q])
 
     loadings_A_old = [l.copy() for l in loadings_A]
@@ -445,7 +516,12 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
 
             loadings_A[q] = l2_norm(loadings_A[q])
 
-            variates_A[:, q] = A[q] @ loadings_A[q]
+            if misdata[q]:
+                variates_A[:, q] = _missing_aware_projection(
+                    A[q], loadings_A[q], is_na_A[q], ind_NA[q]
+                )
+            else:
+                variates_A[:, q] = A[q] @ loadings_A[q]
 
         crit_list.append(np.sum(design * _g(cov2(variates_A), scheme)))
 

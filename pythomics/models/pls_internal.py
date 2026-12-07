@@ -81,7 +81,10 @@ def _classes_from_y(Y):
     if values.ndim != 1:
         raise ValueError("'Y' should be a factor or a class vector.")
     if pd.isna(values).any():
-        raise ValueError("'Y' contains missing values.")
+        raise ValueError(
+            "Unmapped Y contains samples with no associated class. "
+            "May be caused by NAs in input Y vector"
+        )
     if np.unique(values).size < 2:
         raise ValueError("'Y' should be a factor with more than one level")
     if categorical is not None:
@@ -283,5 +286,6 @@ def fit_pls(check, all_outputs=True):
         keepA=keep_a,
         all_outputs=all_outputs,
         normalize_svd_sign=False,
+        handle_missing=True,
     )
     return X, Y, result

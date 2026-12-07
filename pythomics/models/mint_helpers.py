@@ -27,8 +27,10 @@ sparsity() follows R's sparsity():
 - penalty -> soft.threshold (L1/L2-norm constrained soft-thresholding)
 """
 
-import numpy as np
+import warnings
 from dataclasses import dataclass
+
+import numpy as np
 
 def study_split(data, study, levels=None):
     """
@@ -323,12 +325,22 @@ def scale_function(temp, scale=True):
     which is the sample sd, ddof=1).
     """
     temp = np.asarray(temp, dtype=float)
-    mean_x = np.nanmean(temp, axis=0)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Mean of empty slice")
+        warnings.filterwarnings("ignore", message="Degrees of freedom <= 0 for slice")
+        mean_x = np.nanmean(temp, axis=0)
     centered = temp - mean_x
 
     if scale:
-        sqrt_sdx = np.nanstd(temp, axis=0, ddof=1)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Mean of empty slice")
+            warnings.filterwarnings(
+                "ignore", message="Degrees of freedom <= 0 for slice"
+            )
+            sqrt_sdx = np.nanstd(temp, axis=0, ddof=1)
         zero_sd = sqrt_sdx == 0
+        if np.isnan(temp).any() and np.any(zero_sd):
+            warnings.warn("the standard deviation is zero", UserWarning)
         with np.errstate(invalid="ignore", divide="ignore"):
             data_scale = centered / sqrt_sdx
         if np.any(zero_sd):
