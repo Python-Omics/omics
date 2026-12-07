@@ -114,7 +114,7 @@ def _prepare_newdata(result, newdata, newdata_scale=None):
 
     transformed = logratio_transfo(values, logratio=result.logratio)
     transformed = (transformed - center) / scale
-    transformed = np.nan_to_num(transformed, nan=0.0, posinf=0.0, neginf=0.0)
+    transformed = np.where(np.isfinite(transformed), transformed, 0.0)
     return transformed, index, center, scale
 
 
@@ -122,10 +122,10 @@ def _y_scaling(result):
     raw = np.asarray(result.input_Y, dtype=float)
     if raw.ndim == 1:
         raw = raw.reshape(-1, 1)
-    center = np.mean(raw, axis=0)
+    center = np.nanmean(raw, axis=0)
     if result.scale:
-        scale = np.std(raw, axis=0, ddof=1)
-        scale[~np.isfinite(scale) | (scale == 0)] = 1.0
+        scale = np.nanstd(raw, axis=0, ddof=1)
+        scale[scale == 0] = 1.0
     else:
         scale = np.ones(raw.shape[1], dtype=float)
     return center, scale
@@ -205,6 +205,7 @@ def predict_pls(result, newdata, dist="all", newdata_scale=None):
     x_new, sample_names, _, _ = _prepare_newdata(
         result, newdata, newdata_scale=newdata_scale
     )
+    x_new = np.where(np.isfinite(x_new), x_new, 0.0)
     if result.is_da:
         y_train = np.asarray(result.ind_mat, dtype=float)
     else:
@@ -212,7 +213,9 @@ def predict_pls(result, newdata, dist="all", newdata_scale=None):
     if y_train.ndim == 1:
         y_train = y_train.reshape(-1, 1)
 
-    pmat = result.X.T @ result.variates["X"]
+    x_train = np.where(np.isfinite(result.X), result.X, 0.0)
+    y_train = np.where(np.isfinite(y_train), y_train, 0.0)
+    pmat = x_train.T @ result.variates["X"]
     cmat = y_train.T @ result.variates["X"]
     wmat = np.asarray(result.loadings["X"], dtype=float)
     ncomp = int(result.ncomp)

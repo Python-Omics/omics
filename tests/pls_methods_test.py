@@ -324,3 +324,57 @@ def test_print_plsda_and_splsda(iris, capsys):
     assert "sPLS-DA (regression mode) with 2 sPLS-DA components." in text
     assert "Selection of [3] [2] variables" in text
     assert "No Y variables can be selected." in text
+
+
+def test_predict_handles_nan_newdata_with_complete_training(iris):
+    X, _, Xdf = iris
+    fit = _fit_da(iris)
+    newdata = Xdf.iloc[:8].copy()
+    newdata.iloc[1, 2] = np.nan
+    predicted = fit.predict(newdata, dist="all")
+    assert np.isfinite(predicted["predict"]).all()
+    assert np.isfinite(predicted["variates"]).all()
+    assert np.isfinite(predicted["B.hat"]).all()
+    assert np.isfinite(predicted["centroids"]).all()
+    assert set(predicted["class"]) == set(DISTANCES)
+
+
+@pytest.mark.parametrize("dist", DISTANCES)
+def test_predict_da_nan_newdata_supports_each_distance(iris, dist):
+    _, _, Xdf = iris
+    fit = _fit_da(iris)
+    newdata = Xdf.iloc[:6].copy()
+    newdata.iloc[0, 0] = np.nan
+    predicted = fit.predict(newdata, dist=dist)
+    assert set(predicted["class"]) == {dist}
+    assert np.isfinite(predicted["variates"]).all()
+
+
+def test_predict_handles_nan_newdata_after_nan_training(linnerud):
+    _, _, Xdf, Ydf = linnerud
+    X_train = Xdf.copy()
+    X_train.iloc[1, 2] = np.nan
+    fit = pls(X_train, Ydf, ncomp=2)
+    newdata = Xdf.iloc[:5].copy()
+    newdata.iloc[2, 1] = np.nan
+    predicted = fit.predict(newdata)
+    assert np.isfinite(predicted["predict"]).all()
+    assert np.isfinite(predicted["variates"]).all()
+    assert np.isfinite(predicted["B.hat"]).all()
+
+
+def test_vip_select_var_and_summary_accept_nan_training(linnerud):
+    _, _, Xdf, Ydf = linnerud
+    X_train = Xdf.copy()
+    X_train.iloc[1, 2] = np.nan
+    fit = pls(X_train, Ydf, ncomp=2)
+
+    vip = fit.vip()
+    selected = fit.select_var(comp=1)
+    summary = fit.summary()
+
+    assert np.isfinite(vip.to_numpy()).all()
+    assert selected["X"]["name"].size > 0
+    assert np.isfinite(selected["X"]["value"].to_numpy()).all()
+    assert np.isfinite(summary.Cm_X["own"].to_numpy()).all()
+    assert np.isfinite(summary.Rd_X["own"].to_numpy()).all()
