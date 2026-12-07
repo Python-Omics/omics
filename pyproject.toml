@@ -63,3 +63,14 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["pythomics"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "pythomics",
+    "tests",
+    "docs",
+    "scripts",
+    "README.md",
+    "NOTICE",
+    "LICENSE",
+]

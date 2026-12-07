@@ -30,7 +30,9 @@ BibTeX (from mixOmics inst/CITATION):
 
 Datasets/fixtures derived from mixOmics:
 - tests/comparison/r_reference/rcc_fixtures.json and generation script tests/comparison/r_reference/generate_rcc_fixtures.R: generated using mixOmics as reference/oracle; upstream mixOmics is AGPL-3.0-only.
-- Any packaged/embedded datasets derived from mixOmics data (e.g. linnerud, nutrimouse) should be attributed to mixOmics and distributed under compatible terms; verify upstream per-dataset licensing before packaging. No mixOmics .rda data files are currently packaged in pythomics; data/ is gitignored and local.
+- tests/comparison/r_reference/pls_fixtures_*.json and pls_nan_fixtures.json, with the scripts that generate them: generated using mixOmics as reference/oracle; upstream mixOmics is AGPL-3.0-only.
+- pythomics/datasets/data/: the example datasets shipped with mixOmics (linnerud, nutrimouse, multidrug, liver.toxicity, diverse.16S and srbct). The compressed payloads are not versioned: scripts/export_mixomics_datasets.R exports them from the upstream .rda files into the local working tree, and pythomics.datasets loads them from there. The datasets themselves are the upstream mixOmics data, distributed under the AGPL-3.0-only terms declared by mixOmics; per-dataset licensing should be re-verified by downstream redistributors.
+- Any other packaged/embedded datasets derived from mixOmics data should be attributed to mixOmics and distributed under compatible terms.
 
 Runtime wrappers:
 - DIABLOWrapper and MINTRWrapper invoke the R package mixOmics at runtime via rpy2/Rscript. rpy2 is GPL-2.0-or-later (PyPI metadata). The R mixOmics package is AGPL-3.0-only. This notice documents the runtime relationship; it does not provide a legal determination of linking/invocation classification.
