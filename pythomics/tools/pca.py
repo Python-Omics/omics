@@ -13,8 +13,8 @@ package `mixOmics` (functions `pca()` and `nipals()`).
 
 from __future__ import annotations
 
-import warnings
 import logging
+import warnings
 
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -128,6 +128,123 @@ def _nipals(X, ncomp=2, max_iter=500, tol=1e-6):
             t_mat[:, h] = t_mat[:, h] / eig[h]
 
     return {"eig": eig, "p": p, "t": t_mat}
+
+
+def _validate_nipals_matrix(X) -> np.ndarray:
+    error = "'X' must be a numeric matrix (possibly including NA's) with finite values"
+    try:
+        values = np.asarray(X, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(error) from exc
+    if values.ndim != 2 or not np.all(np.isfinite(values) | np.isnan(values)):
+        raise ValueError(error)
+    return values
+
+
+def _validate_nipals_components(
+    ncomp: int | float | None, shape: tuple[int, int]
+) -> int:
+    ncomp = 2 if ncomp is None else ncomp
+    minimum = min(shape)
+    message = (
+        "'ncomp' must be a positive integer smaller than or equal to the "
+        f"smallest dimenion in X: {minimum}\n"
+    )
+    if (
+        isinstance(ncomp, (bool, np.bool_))
+        or not isinstance(ncomp, (int, float, np.integer, np.floating))
+        or not np.isfinite(ncomp)
+        or int(ncomp) != ncomp
+        or ncomp < 1
+        or ncomp > minimum
+    ):
+        raise ValueError(message)
+    return int(ncomp)
+
+
+def nipals(
+    X, ncomp: int | None = 2, max_iter: int = 500, tol: float = 1e-6
+) -> dict[str, np.ndarray]:
+    """Compute an SVD-like decomposition with mixOmics NIPALS.
+
+    Parameters
+    ----------
+    X : array-like of shape (n_samples, n_features)
+        Numeric matrix. NaN values are allowed; infinite values are rejected.
+    ncomp : int, default=2
+        Number of components, bounded by the smallest matrix dimension.
+    max_iter : int, default=500
+        Maximum NIPALS iterations per component.
+    tol : float, default=1e-6
+        Convergence tolerance.
+
+    Returns
+    -------
+    dict
+        Arrays ``eig``, ``t``, and ``p`` corresponding to the R result slots.
+    """
+    values = _validate_nipals_matrix(X)
+    ncomp = _validate_nipals_components(ncomp, values.shape)
+    if (
+        np.any(np.all(np.isnan(values), axis=0))
+        or np.any(np.all(np.isnan(values), axis=1))
+    ):
+        raise ValueError(
+            "some rows or columns are entirely missing. "
+            "Remove those before running pca."
+        )
+    if not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
+        raise ValueError("'max_iter' must be a positive integer.")
+    if not isinstance(tol, (int, float, np.integer, np.floating)) or tol <= 0:
+        raise ValueError("'tol' must be positive.")
+    return _nipals(values, ncomp=ncomp, max_iter=int(max_iter), tol=float(tol))
+
+
+def impute_nipals(
+    X, ncomp: int, max_iter: int = 500, tol: float = 1e-6
+) -> np.ndarray:
+    """Impute NaN entries by reconstructing the matrix from NIPALS components.
+
+    Parameters
+    ----------
+    X : array-like of shape (n_samples, n_features)
+        Numeric matrix, optionally containing NaN values.
+    ncomp : int
+        Number of NIPALS components used for reconstruction.
+    max_iter : int, default=500
+        Maximum NIPALS iterations per component.
+    tol : float, default=1e-6
+        Convergence tolerance.
+
+    Returns
+    -------
+    numpy.ndarray
+        Copy of ``X`` with its missing entries imputed.
+    """
+    values = _validate_nipals_matrix(X)
+    if not np.isnan(values).any():
+        logger.info("no missing values in 'X' to impute")
+        return values.copy()
+
+    if ncomp < min(5, min(values.shape)):
+        warnings.warn(
+            "consider high 'ncomp' for more accurate imputation of the missing values.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+    decomposition = nipals(
+        values, ncomp=ncomp, max_iter=max_iter, tol=tol
+    )
+    reconstructed = (
+        decomposition["t"]
+        @ np.diag(decomposition["eig"])
+        @ decomposition["p"].T
+    )
+    imputed = values.copy()
+    missing = np.isnan(imputed)
+    imputed[missing] = reconstructed[missing]
+    return imputed
 
 
 def _scale_matrix(X, center=True, scale=False):
