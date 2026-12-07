@@ -247,9 +247,9 @@ def test_nan_vip_select_var_and_summary_match_live_r(key):
 
 
 @pytest.mark.r_oracle
-def test_da_summary_with_nan_keeps_python_extension_and_r_error():
+@pytest.mark.parametrize("key", ["plsda_X_5", "splsda_X_5"])
+def test_nan_da_vip_and_select_var_match_live_r(key):
     ro, R = _r_runtime()
-    key = "plsda_X_5"
     _fit_in_r(ro, R, key)
     fit = _apply_sign_flips(_fit_case(key), EXPECTED_SIGN_FLIPS[key])
     R("r_vip <- vip(fit); r_selected <- selectVar(fit, comp=1)")
@@ -262,6 +262,14 @@ def test_da_summary_with_nan_keeps_python_extension_and_r_error():
         selected["value"].to_numpy().ravel(),
         np.asarray(R("r_selected$value$value.var"), dtype=float),
     )
+
+
+@pytest.mark.r_oracle
+@pytest.mark.parametrize("key", ["plsda_X_5", "splsda_X_5"])
+def test_da_summary_with_nan_keeps_python_extension_and_r_error(key):
+    ro, R = _r_runtime()
+    _fit_in_r(ro, R, key)
+    fit = _fit_case(key)
     R("summary_error <- tryCatch(summary(fit), error=function(e) conditionMessage(e))")
     assert str(R("summary_error")[0]) == "argument of length 0"
     assert fit.summary().VIP is not None
