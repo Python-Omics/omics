@@ -60,23 +60,27 @@ def _nullable(value):
     return value
 
 
-def _align_result(result, reference):
-    signs = {}
+def _apply_sign_flips(result, dataset, key):
+    flips = EXPECTED_SIGN_FLIPS.get((dataset, key))
+    if flips is None:
+        return result
     for block in ("X", "Y"):
-        expected = _matrix(reference["variates"][block])
-        actual = np.asarray(result.variates[block], dtype=float)
-        block_signs = np.where(np.sum(expected * actual, axis=0) < 0, -1.0, 1.0)
-        signs[block] = block_signs
-        result.variates[block] = actual * block_signs
+        signs = np.asarray(flips[block], dtype=float)
+        result.variates[block] = (
+            np.asarray(result.variates[block], dtype=float) * signs
+        )
         result.loadings[block] = (
-            np.asarray(result.loadings[block], dtype=float) * block_signs
+            np.asarray(result.loadings[block], dtype=float) * signs
         )
         if result.loadings_star is not None:
             result.loadings_star[block] = (
-                np.asarray(result.loadings_star[block], dtype=float) * block_signs
+                np.asarray(result.loadings_star[block], dtype=float) * signs
             )
     if result.mat_c is not None:
-        result.mat_c = np.asarray(result.mat_c, dtype=float) * signs["X"]
+        result.mat_c = (
+            np.asarray(result.mat_c, dtype=float)
+            * np.asarray(flips["X"], dtype=float)
+        )
     return result
 
 
@@ -330,10 +334,15 @@ CASES = (
 )
 
 
+EXPECTED_SIGN_FLIPS = {
+    ("nutrimouse", "plsda"): {"X": [1.0, -1.0], "Y": [1.0, -1.0]},
+}
+
+
 @pytest.mark.parametrize(("dataset", "key"), CASES)
 def test_fit_matches_r_fixture(dataset, key):
     entry = FIXTURE[dataset][key]
-    result = _align_result(_fit(dataset, key), entry["fit"])
+    result = _apply_sign_flips(_fit(dataset, key), dataset, key)
     _compare_fit(result, entry["fit"])
     _compare_methods(result, entry["methods"])
     if "prediction" in entry:
