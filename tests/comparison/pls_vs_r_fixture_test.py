@@ -60,12 +60,20 @@ def _nullable(value):
     return value
 
 
-def _apply_sign_flips(result, dataset, key):
-    flips = EXPECTED_SIGN_FLIPS.get((dataset, key))
-    if flips is None:
-        return result
+def _measure_sign_flips(result, reference):
+    flips = {}
     for block in ("X", "Y"):
-        signs = np.asarray(flips[block], dtype=float)
+        expected = _matrix(reference["variates"][block])
+        actual = np.asarray(result.variates[block], dtype=float)
+        columns = np.flatnonzero(np.sum(expected * actual, axis=0) < 0)
+        flips[block] = (columns + 1).tolist()
+    return flips
+
+
+def _apply_sign_flips(result, flips):
+    for block in ("X", "Y"):
+        signs = np.ones(result.variates[block].shape[1], dtype=float)
+        signs[np.asarray(flips[block], dtype=int) - 1] = -1.0
         result.variates[block] = (
             np.asarray(result.variates[block], dtype=float) * signs
         )
@@ -77,9 +85,11 @@ def _apply_sign_flips(result, dataset, key):
                 np.asarray(result.loadings_star[block], dtype=float) * signs
             )
     if result.mat_c is not None:
+        signs = np.ones(result.mat_c.shape[1], dtype=float)
+        signs[np.asarray(flips["X"], dtype=int) - 1] = -1.0
         result.mat_c = (
             np.asarray(result.mat_c, dtype=float)
-            * np.asarray(flips["X"], dtype=float)
+            * signs
         )
     return result
 
@@ -223,15 +233,12 @@ def _compare_prediction(result, entry, key):
         predicted["B.hat"], _array(reference["B.hat"]), atol=ATOL, rtol=0
     )
     expected_variates = _array(reference["variates"])
-    signs = np.where(
-        np.sum(expected_variates * predicted["variates"], axis=0) < 0, -1.0, 1.0
-    )
     np.testing.assert_allclose(
-        predicted["variates"] * signs, expected_variates, atol=ATOL, rtol=0
+        predicted["variates"], expected_variates, atol=ATOL, rtol=0
     )
     if "class" in reference:
         np.testing.assert_allclose(
-            predicted["centroids"] * signs,
+            predicted["centroids"],
             _array(reference["centroids"]),
             atol=ATOL,
             rtol=0,
@@ -334,15 +341,18 @@ CASES = (
 )
 
 
-EXPECTED_SIGN_FLIPS = {
-    ("nutrimouse", "plsda"): {"X": [1.0, -1.0], "Y": [1.0, -1.0]},
-}
+expected_sign_flips = {case: {"X": [], "Y": []} for case in CASES}
+expected_sign_flips[("nutrimouse", "plsda")] = {"X": [2], "Y": [2]}
 
 
 @pytest.mark.parametrize(("dataset", "key"), CASES)
 def test_fit_matches_r_fixture(dataset, key):
     entry = FIXTURE[dataset][key]
-    result = _apply_sign_flips(_fit(dataset, key), dataset, key)
+    result = _fit(dataset, key)
+    expected_flips = expected_sign_flips[(dataset, key)]
+    actual_flips = _measure_sign_flips(result, entry["fit"])
+    assert actual_flips == expected_flips
+    result = _apply_sign_flips(result, expected_flips)
     _compare_fit(result, entry["fit"])
     _compare_methods(result, entry["methods"])
     if "prediction" in entry:
