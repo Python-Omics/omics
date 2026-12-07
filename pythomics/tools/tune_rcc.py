@@ -276,12 +276,29 @@ def tune_rcc(
 def tune(X, Y, method="rcc", **kwargs):
     """Dispatch to a tuning routine, mirroring R's generic "tune".
 
-    Only "method="rcc"" is implemented; other mixOmics methods (pls, spls,
-    pca, block.pls, ...) are not available yet. For "rcc" this returns the
-    same :class:'TuneRCCResult' as :func:'tune_rcc'.
+    The "rcc" method returns the same :class:`TuneRCCResult` as
+    :func:`tune_rcc`. The "pls", "spls", "plsda" and "splsda" methods
+    return the result of the corresponding tuning routine of
+    :mod:`pythomics.tools.tune_pls`.
     """
-    if method != "rcc":
-        raise NotImplementedError(
-            f"tune(method={method!r}) is not implemented; only 'rcc' is available."
+    if method == "rcc":
+        return tune_rcc(X, Y, **kwargs)
+    if method in ("pls", "spls", "plsda", "splsda"):
+        from pythomics.tools.tune_pls import (
+            tune_pls,
+            tune_plsda,
+            tune_spls,
+            tune_splsda,
         )
-    return tune_rcc(X, Y, **kwargs)
+
+        routines = {
+            "pls": tune_pls,
+            "spls": tune_spls,
+            "plsda": tune_plsda,
+            "splsda": tune_splsda,
+        }
+        return routines[method](X, Y, **kwargs)
+    raise NotImplementedError(
+        f"tune(method={method!r}) is not implemented; the available methods "
+        "are 'rcc', 'pls', 'spls', 'plsda' and 'splsda'."
+    )

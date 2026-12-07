@@ -7,15 +7,26 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 from .pca import NipalsPCA, impute_nipals, nipals, pca
+from .perf import PerfPLSResult, PerfPLSDAResult, perf_pls, perf_plsda
+from .tune_pls import TunePLSResult, tune_pls, tune_plsda, tune_spls, tune_splsda
 from .tune_rcc import TuneRCCResult, tune, tune_rcc
 
 # define the functions exposed when importing the package
 __all__ = [
     'NipalsPCA',
+    'PerfPLSResult',
+    'PerfPLSDAResult',
+    'TunePLSResult',
+    'TuneRCCResult',
     'impute_nipals',
     'nipals',
     'pca',
-    'TuneRCCResult',
+    'perf_pls',
+    'perf_plsda',
     'tune',
+    'tune_pls',
+    'tune_plsda',
     'tune_rcc',
+    'tune_spls',
+    'tune_splsda',
 ]

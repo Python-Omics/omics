@@ -109,6 +109,58 @@ class PLSResult:
         """Return the Variable Importance in the Projection table."""
         return vip(self)
 
+    def perf(self, **kwargs):
+        """Assess the cross-validated performance of the model.
+
+        Parameters
+        ----------
+        **kwargs : dict
+            Arguments of :func:`pythomics.tools.perf.perf_pls` for a
+            regression model, or of
+            :func:`pythomics.tools.perf.perf_plsda` for a discriminant one.
+
+        Returns
+        -------
+        PerfPLSResult or PerfPLSDAResult
+            The performance measures of the model.
+        """
+        from pythomics.tools.perf import perf_pls, perf_plsda
+
+        if self.is_da:
+            return perf_plsda(self, **kwargs)
+        return perf_pls(self, **kwargs)
+
+    def auroc(self, newdata=None, outcome_test=None, **kwargs):
+        """Compute the one-versus-rest AUC and ROC curves of a DA model.
+
+        Parameters
+        ----------
+        newdata : array-like, optional
+            Predictors of the evaluation set; the training data are used by
+            default.
+        outcome_test : array-like, optional
+            True class of every evaluated sample.
+        **kwargs : dict
+            Arguments of :func:`pythomics.tools.metrics.auroc`.
+
+        Returns
+        -------
+        AUROCResult
+            The ROC curve and AUC of every component.
+        """
+        from pythomics.tools.metrics import auroc
+
+        if not self.is_da:
+            raise ValueError(
+                "'auroc' is only available for the discriminant PLS models."
+            )
+        if newdata is None:
+            newdata = self.input_X
+        if outcome_test is None:
+            outcome_test = np.asarray(self.classes, dtype=object)
+        scores = self.predict(newdata, dist="max.dist")["predict"]
+        return auroc(scores, outcome_test, **kwargs)
+
 
 def _fit(
     X,
