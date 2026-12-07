@@ -21,6 +21,7 @@ import pandas as pd
 from joblib import Parallel, delayed
 
 from pythomics.models.rcc import rcc
+from pythomics.tools._cv import make_folds, match_arg
 
 logger = logging.getLogger(__name__)
 
@@ -81,12 +82,7 @@ def _validate_matrix(M, name):
 
 def _match_arg(value, choices, name):
     """Mimic R's "match.arg" with unambiguous prefixes."""
-    matches = [c for c in choices if c.startswith(value)]
-    if len(matches) != 1:
-        raise ValueError(
-            f"ARGUMENTS must be one of {{{', '.join(repr(c) for c in choices)}}}."
-        )
-    return matches[0]
+    return match_arg(value, choices, name)
 
 
 def _mfold(X, Y, lambda1, lambda2, folds, normalize_sign=False):
@@ -143,43 +139,19 @@ def _mfold(X, Y, lambda1, lambda2, folds, normalize_sign=False):
 
 
 def _make_folds(validation, folds, n, seed, folds_list=None):
-    """Build the list of omitted indices once, before parallelization."""
-    if validation == "loo":
-        if folds_list is not None:
-            raise ValueError("'folds_list' is only valid with validation='Mfold'.")
-        return [np.array([i]) for i in range(n)]
+    """Build the list of omitted indices once, before parallelization.
 
-    if folds_list is not None:
-        if len(folds_list) == 0:
-            raise ValueError("'folds_list' must contain at least one fold.")
-        out = []
-        seen = set()
-        for fold in folds_list:
-            indices = np.asarray(fold)
-            if indices.ndim != 1 or indices.size == 0:
-                raise ValueError("Every element of 'folds_list' must be a 1D index array.")
-            if not np.issubdtype(indices.dtype, np.integer):
-                if not np.all(np.isfinite(indices)) or not np.all(indices == np.round(indices)):
-                    raise ValueError("'folds_list' indices must be integers (0-based).")
-                indices = indices.astype(int)
-            indices = indices.astype(int, copy=False)
-            if np.any(indices < 0) or np.any(indices >= n):
-                raise ValueError("'folds_list' indices must be in [0, n_obs).")
-            current = set(indices.tolist())
-            if len(current) != len(indices) or seen & current:
-                raise ValueError("'folds_list' folds must be disjoint and have no duplicates.")
-            seen.update(current)
-            out.append(indices)
-        return out
-
-    M = len(folds) if isinstance(folds, (list, tuple, np.ndarray)) else folds
-    if M is None or not np.isscalar(M) or not np.isfinite(M) or M < 2 or M > n:
-        raise ValueError("Invalid number of folds.")
-    M = int(round(M))
-    rng = np.random.default_rng(seed)
-    perm = rng.permutation(n)
-    # R: split(sample(1:nr), rep(1:M, length=nr)) -> perm[i::M] (interleaved).
-    return [perm[i::M] for i in range(M)]
+    The implementation lives in :mod:`pythomics.tools._cv` so that every
+    cross-validated routine of the package shares the same validation and
+    the same error messages.
+    """
+    return make_folds(
+        validation=validation,
+        folds=folds,
+        n=n,
+        seed=seed,
+        folds_list=folds_list,
+    )
 
 
 def tune_rcc(
