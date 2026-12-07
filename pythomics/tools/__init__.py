@@ -6,6 +6,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
+from .metrics import AUROCResult, AUROCRoc, auroc, get_BER, get_confusion_matrix
 from .pca import NipalsPCA, impute_nipals, nipals, pca
 from .perf import PerfPLSResult, PerfPLSDAResult, perf_pls, perf_plsda
 from .tune_pls import TunePLSResult, tune_pls, tune_plsda, tune_spls, tune_splsda
@@ -13,11 +14,16 @@ from .tune_rcc import TuneRCCResult, tune, tune_rcc
 
 # define the functions exposed when importing the package
 __all__ = [
+    'AUROCResult',
+    'AUROCRoc',
     'NipalsPCA',
     'PerfPLSResult',
     'PerfPLSDAResult',
     'TunePLSResult',
     'TuneRCCResult',
+    'auroc',
+    'get_BER',
+    'get_confusion_matrix',
     'impute_nipals',
     'nipals',
     'pca',
