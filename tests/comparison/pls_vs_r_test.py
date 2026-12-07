@@ -40,21 +40,28 @@ def _r_bridge():
     return ro, R, rmat
 
 
-def _align_sign(reference, candidate):
+def _compare_matrix(label, reference, candidate, atol=1e-10,
+                    expected_sign_flips=()):
     reference = np.asarray(reference, dtype=float).copy()
     candidate = np.asarray(candidate, dtype=float).copy()
-    for j in range(reference.shape[1]):
-        if float(np.dot(reference[:, j], candidate[:, j])) < 0:
-            candidate[:, j] *= -1
-    return reference, candidate
-
-
-def _compare_matrix(label, reference, candidate, atol=1e-10):
-    reference, candidate = _align_sign(reference, candidate)
+    if reference.ndim != 2:
+        np.testing.assert_allclose(candidate, reference, atol=atol, rtol=0,
+                                   err_msg=label)
+        return
+    measured = (
+        np.flatnonzero(np.sum(reference * candidate, axis=0) < 0) + 1
+    ).tolist()
+    expected = list(expected_sign_flips)
+    assert measured == expected, (
+        f"{label}: measured sign flips {measured}, expected {expected}"
+    )
+    if expected:
+        candidate[:, np.asarray(expected, dtype=int) - 1] *= -1
     np.testing.assert_allclose(candidate, reference, atol=atol, rtol=0, err_msg=label)
 
 
-def _compare_common(pyfit, R, da=False):
+def _compare_common(pyfit, R, da=False, expected_sign_flips=None):
+    expected_sign_flips = expected_sign_flips or {"X": [], "Y": []}
     np.testing.assert_allclose(
         pyfit.X, np.asarray(R("fit$X"), dtype=float), atol=1e-10, rtol=0,
         err_msg="X",
@@ -74,15 +81,18 @@ def _compare_common(pyfit, R, da=False):
         _compare_matrix(
             f"variates {key}", np.asarray(R(f"fit$variates${key}")),
             pyfit.variates[key],
+            expected_sign_flips=expected_sign_flips[key],
         )
         _compare_matrix(
             f"loadings {key}", np.asarray(R(f"fit$loadings${key}")),
             pyfit.loadings[key],
+            expected_sign_flips=expected_sign_flips[key],
         )
         _compare_matrix(
             f"loadings.star {key}",
             np.asarray(R(f"fit$loadings.star[[{pos + 1}]]")),
             pyfit.loadings_star[key],
+            expected_sign_flips=expected_sign_flips[key],
         )
         np.testing.assert_allclose(
             pyfit.prop_expl_var[key],
@@ -92,7 +102,10 @@ def _compare_common(pyfit, R, da=False):
             err_msg=f"prop_expl_var {key}",
         )
 
-    _compare_matrix("mat.c", np.asarray(R("fit$mat.c")), pyfit.mat_c)
+    _compare_matrix(
+        "mat.c", np.asarray(R("fit$mat.c")), pyfit.mat_c,
+        expected_sign_flips=expected_sign_flips["X"],
+    )
     np.testing.assert_array_equal(
         pyfit.iter, np.asarray(R("fit$iter"), dtype=int)
     )
@@ -220,7 +233,10 @@ def test_plsda_nutrimouse_matches_live_r():
         "scale=TRUE, all.outputs=TRUE)"
     )
     pyfit = plsda(X, y, ncomp=2, scale=True, all_outputs=True)
-    _compare_common(pyfit, R, da=True)
+    _compare_common(
+        pyfit, R, da=True,
+        expected_sign_flips={"X": [2], "Y": [2]},
+    )
 
 
 @pytest.mark.r_oracle
@@ -258,7 +274,10 @@ def test_plsda_srbct_matches_live_r():
         "scale=TRUE, all.outputs=TRUE)"
     )
     pyfit = plsda(X, y, ncomp=2, scale=True, all_outputs=True)
-    _compare_common(pyfit, R, da=True)
+    _compare_common(
+        pyfit, R, da=True,
+        expected_sign_flips={"X": [2], "Y": [2]},
+    )
 
 
 @pytest.mark.r_oracle
@@ -527,6 +546,7 @@ def test_predict_plsda_nutrimouse_matches_live_r():
         np.asarray(R("Rpred$variates"), dtype=float),
         predicted["variates"],
         atol=1e-10,
+        expected_sign_flips=[2],
     )
     np.testing.assert_allclose(
         predicted["B.hat"], np.asarray(R("Rpred$B.hat"), dtype=float),
@@ -535,6 +555,7 @@ def test_predict_plsda_nutrimouse_matches_live_r():
     _compare_matrix(
         "plsda centroids", np.asarray(R("Rpred$centroids"), dtype=float),
         predicted["centroids"], atol=1e-10,
+        expected_sign_flips=[2],
     )
     for dist in ("max.dist", "centroids.dist", "mahalanobis.dist"):
         reference = np.asarray(
