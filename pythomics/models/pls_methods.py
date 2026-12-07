@@ -66,6 +66,11 @@ def _prepare_newdata(result, newdata, newdata_scale=None):
         else np.empty(0, dtype=int)
     )
     n_features_input = n_features_model + nzv.size
+    expected = result.names["colnames"]["X"]
+
+    if columns is not None and not nzv.size:
+        if set(columns) != set(expected) or list(columns) != list(expected):
+            raise ValueError("'newdata' must include all the variables of 'object$X'")
 
     if nzv.size:
         if values.shape[1] == n_features_input:
@@ -263,13 +268,22 @@ def select_var(result, comp=1, block=None):
         blocks = ["X"] if result.is_da else ["X", "Y"]
     else:
         blocks = [block] if isinstance(block, (str, int, np.integer)) else list(block)
-        blocks = [
-            result.names["blocks"][int(item) - 1] if isinstance(item, (int, np.integer)) else item
-            for item in blocks
-        ]
+        resolved = []
+        for item in blocks:
+            if isinstance(item, (int, np.integer)):
+                position = int(item)
+                if position < 1 or position > len(result.names["blocks"]):
+                    raise ValueError(
+                        "'block' needs to be lower than the number of blocks "
+                        "in the fitted model, which is length(object$names$blocks)"
+                    )
+                resolved.append(result.names["blocks"][position - 1])
+            else:
+                resolved.append(item)
+        blocks = resolved
         missing = [item for item in blocks if item not in result.names["blocks"]]
         if missing:
-            raise ValueError("No entry of 'block' match object$names$blocks")
+            raise ValueError("No entry of 'block'  match object$names$blocks")
 
     output = {}
     for name in blocks:
