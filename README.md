@@ -55,6 +55,39 @@ The PLS family includes `pls`, `spls`, `plsda`, and `splsda`, plus prediction,
 variable selection, VIP, summaries, CLR, and near-zero variance utilities. See
 [docs/pls.md](docs/pls.md) for the API, measured R verification, and limitations.
 
+## Quick start: PCA
+
+```python
+from pythomics.datasets import load_linnerud
+from pythomics.tools import pca
+
+dataset = load_linnerud()
+result = pca(dataset.exercise, ncomp=3)
+
+print(result.sdev)
+print(result.prop_expl_var["X"])
+```
+
+PCA follows `mixOmics::pca()`: complete data use a singular value
+decomposition, missing values use the NIPALS algorithm, and CLR, ILR and
+multilevel decompositions are supported. See [docs/pca.md](docs/pca.md) for the
+API, the R-equivalence matrix, and the measured verification.
+
+## Example datasets
+
+`pythomics.datasets` packages the example datasets distributed with
+[mixOmics](https://github.com/mixOmics-org/mixOmics) (`linnerud`,
+`nutrimouse`, `multidrug`, `liver.toxicity`, `diverse.16S` and `srbct`) with
+their R row and column names. They are redistributed under the same
+AGPL-3.0-only terms; see [NOTICE](NOTICE).
+
+```python
+from pythomics.datasets import load_srbct
+
+dataset = load_srbct()
+print(dataset.gene.shape)
+```
+
 ## Tests
 
 ```bash
