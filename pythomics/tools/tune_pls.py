@@ -42,9 +42,9 @@ class TunePLSResult:
 
     Attributes
     ----------
-    choice_keep_x : list of int or dict
+    choice_keep_x : list of int or dict or None
         Number of X variables selected on every component; a dictionary per
-        distance for the discriminant models.
+        distance for the sparse models and ``None`` for the dense ones.
     choice_keep_y : list of int or None
         Number of Y variables selected on every component.
     choice_ncomp : int
@@ -59,8 +59,8 @@ class TunePLSResult:
         Arguments used for the tuning.
     """
 
-    choice_keep_x: list
-    choice_keep_y: list
+    choice_keep_x: list | dict | None
+    choice_keep_y: list | None
     choice_ncomp: int
     error_rate: pd.DataFrame | None = None
     measures: pd.DataFrame | None = None
@@ -135,6 +135,8 @@ def _da_error_rate(
     keep_x_candidates: list,
     distance: str,
     keep_x_previous: list,
+    sparse: bool,
+    component: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the error rate and the per-class error of every candidate.
 
@@ -154,6 +156,11 @@ def _da_error_rate(
         The distance used to classify the test rows.
     keep_x_previous : list of int
         Number of X variables of the previous components.
+    sparse : bool
+        Whether the sparse model is used; the dense model keeps every
+        variable and only one candidate is evaluated.
+    component : int
+        Number of the component that is evaluated.
 
     Returns
     -------
@@ -163,28 +170,34 @@ def _da_error_rate(
     """
     n_samples = X.shape[0]
     n_repetitions = len(partitions)
-    error_rates = np.zeros((n_repetitions, len(keep_x_candidates)))
-    class_errors = np.zeros(
-        (n_repetitions, len(keep_x_candidates), len(classes))
-    )
+    n_candidates = len(keep_x_candidates)
+    error_rates = np.zeros((n_repetitions, n_candidates))
+    class_errors = np.zeros((n_repetitions, n_candidates, len(classes)))
     for repetition, repetition_folds in enumerate(partitions):
-        predicted = np.empty(
-            (n_samples, len(keep_x_candidates)), dtype=object
-        )
+        predicted = np.empty((n_samples, n_candidates), dtype=object)
         for fold in repetition_folds:
             omitted = np.asarray(fold, dtype=int)
             keep = np.setdiff1d(np.arange(n_samples), omitted)
-            for index, candidate in enumerate(keep_x_candidates):
-                keep_values = list(keep_x_previous) + [int(candidate)]
-                model = splsda(
-                    X[keep],
-                    truth[keep],
-                    ncomp=len(keep_values),
-                    keep_x=keep_values,
-                )
-                labels = model.predict(X[omitted], dist=distance)["class"][distance]
-                predicted[omitted, index] = labels[:, len(keep_values) - 1]
-        for index in range(len(keep_x_candidates)):
+            if sparse:
+                for index, candidate in enumerate(keep_x_candidates):
+                    keep_values = list(keep_x_previous) + [int(candidate)]
+                    model = splsda(
+                        X[keep],
+                        truth[keep],
+                        ncomp=len(keep_values),
+                        keep_x=keep_values,
+                    )
+                    labels = model.predict(X[omitted], dist=distance)["class"][
+                        distance
+                    ]
+                    predicted[omitted, index] = labels[:, len(keep_values) - 1]
+            else:
+                model = plsda(X[keep], truth[keep], ncomp=component)
+                labels = model.predict(X[omitted], dist=distance)["class"][
+                    distance
+                ]
+                predicted[omitted, 0] = labels[:, component - 1]
+        for index in range(n_candidates):
             table = get_confusion_matrix(
                 pd.Categorical(truth, categories=classes),
                 predicted=predicted[:, index],
@@ -202,6 +215,89 @@ def _da_error_rate(
     return error_rates, class_errors
 
 
+def _tune_da(
+    X,
+    Y,
+    ncomp: int,
+    dist: str,
+    validation: str,
+    folds: int | None,
+    nrepeat: int,
+    seed: int | None,
+    folds_list,
+    keep_x_grid,
+    signif_threshold: float,
+    sparse: bool,
+) -> TunePLSResult:
+    """Select the components and the variables of a discriminant PLS model."""
+    distances = list(DISTANCES) if dist == "all" else [dist]
+    X_values = _validated_matrix(X, "X")
+    truth = np.asarray(Y, dtype=object)
+    classes = sorted({str(value) for value in truth.tolist()})
+    n_samples = X_values.shape[0]
+    if keep_x_grid is None:
+        keep_x_grid = [X_values.shape[1]]
+    keep_x_grid = [int(value) for value in keep_x_grid]
+
+    partitions, repetitions = _partitions(
+        validation, folds, n_samples, nrepeat, seed, folds_list
+    )
+
+    chosen_keep_x = {distance: [] for distance in distances}
+    error_rates = np.zeros((ncomp, len(distances), repetitions))
+    for component in range(1, ncomp + 1):
+        for distance_index, distance in enumerate(distances):
+            rates, _ = _da_error_rate(
+                X_values,
+                truth,
+                classes,
+                partitions,
+                keep_x_grid,
+                distance,
+                chosen_keep_x[distance],
+                sparse,
+                component,
+            )
+            means = rates.mean(axis=0)
+            best = int(np.argmin(means))
+            if sparse:
+                chosen_keep_x[distance].append(keep_x_grid[best])
+            error_rates[component - 1, distance_index, :] = rates[:, best]
+
+    choice_ncomp = {}
+    for distance_index, distance in enumerate(distances):
+        rates = error_rates[:, distance_index, :]
+        if repetitions > 2 and ncomp > 1:
+            choice_ncomp[distance] = _t_test_process(
+                rates, alpha=signif_threshold
+            )
+        else:
+            choice_ncomp[distance] = int(np.argmin(rates.mean(axis=1))) + 1
+
+    error_rate_frame = pd.DataFrame(
+        error_rates.mean(axis=2),
+        index=[f"comp{index + 1}" for index in range(ncomp)],
+        columns=distances,
+    )
+    return TunePLSResult(
+        choice_keep_x=chosen_keep_x if sparse else None,
+        choice_keep_y=None,
+        choice_ncomp=choice_ncomp[distances[0]],
+        error_rate=error_rate_frame,
+        call={
+            "method": "splsda" if sparse else "plsda",
+            "dist": distances,
+            "validation": validation,
+            "folds": folds if validation == "Mfold" and folds_list is None else None,
+            "nrepeat": repetitions,
+            "seed": seed,
+            "keep_x_grid": keep_x_grid if sparse else None,
+            "signif.threshold": signif_threshold,
+            "n_obs": n_samples,
+        },
+    )
+
+
 def tune_plsda(
     X,
     Y,
@@ -212,7 +308,6 @@ def tune_plsda(
     nrepeat: int = 1,
     seed: int | None = None,
     folds_list=None,
-    keep_x_grid=None,
     signif_threshold: float = 0.01,
     **kwargs: Any,
 ) -> TunePLSResult:
@@ -240,8 +335,6 @@ def tune_plsda(
         Seed of the fold generator.
     folds_list : sequence of index arrays, optional
         Explicit partitions of 0-based indices.
-    keep_x_grid : sequence of int, optional
-        Numbers of X variables to try on every component.
     signif_threshold : float, default=0.01
         Significance level of the t-test that selects the components.
 
@@ -251,66 +344,19 @@ def tune_plsda(
         The selected components and the cross-validated error rates.
     """
     validation = match_arg(validation, ("Mfold", "loo"), "validation")
-    distances = list(DISTANCES) if dist == "all" else [dist]
-    X_values = _validated_matrix(X, "X")
-    truth = np.asarray(Y, dtype=object)
-    classes = sorted({str(value) for value in truth.tolist()})
-    n_samples = X_values.shape[0]
-    if keep_x_grid is None:
-        keep_x_grid = [X_values.shape[1]]
-    keep_x_grid = [int(value) for value in keep_x_grid]
-
-    partitions, repetitions = _partitions(
-        validation, folds, n_samples, nrepeat, seed, folds_list
-    )
-
-    chosen_keep_x = {distance: [] for distance in distances}
-    error_rates = np.zeros((ncomp, len(distances), repetitions))
-    for component in range(1, ncomp + 1):
-        for distance_index, distance in enumerate(distances):
-            rates, _ = _da_error_rate(
-                X_values,
-                truth,
-                classes,
-                partitions,
-                keep_x_grid,
-                distance,
-                chosen_keep_x[distance],
-            )
-            means = rates.mean(axis=0)
-            best = int(np.argmin(means))
-            chosen_keep_x[distance].append(keep_x_grid[best])
-            error_rates[component - 1, distance_index, :] = rates[:, best]
-
-    choice_ncomp = {}
-    for distance_index, distance in enumerate(distances):
-        rates = error_rates[:, distance_index, :]
-        if repetitions > 2 and ncomp > 1:
-            choice_ncomp[distance] = _t_test_process(rates, alpha=signif_threshold)
-        else:
-            choice_ncomp[distance] = int(np.argmin(rates.mean(axis=1))) + 1
-
-    error_rate_frame = pd.DataFrame(
-        error_rates.mean(axis=2),
-        index=[f"comp{index + 1}" for index in range(ncomp)],
-        columns=distances,
-    )
-    return TunePLSResult(
-        choice_keep_x=chosen_keep_x,
-        choice_keep_y=None,
-        choice_ncomp=choice_ncomp[distances[0]],
-        error_rate=error_rate_frame,
-        call={
-            "method": "plsda",
-            "dist": distances,
-            "validation": validation,
-            "folds": folds if validation == "Mfold" and folds_list is None else None,
-            "nrepeat": repetitions,
-            "seed": seed,
-            "keep_x_grid": keep_x_grid,
-            "signif.threshold": signif_threshold,
-            "n_obs": n_samples,
-        },
+    return _tune_da(
+        X,
+        Y,
+        ncomp=ncomp,
+        dist=dist,
+        validation=validation,
+        folds=folds,
+        nrepeat=nrepeat,
+        seed=seed,
+        folds_list=folds_list,
+        keep_x_grid=None,
+        signif_threshold=signif_threshold,
+        sparse=False,
     )
 
 
@@ -330,7 +376,10 @@ def tune_splsda(
 ) -> TunePLSResult:
     """Tune the number of components and variables of an sPLS-DA model.
 
-    Python port of ``mixOmics::tune.splsda``.
+    Python port of ``mixOmics::tune.splsda``. The number of variables of
+    every component is chosen with a grid search on the cross-validated
+    error rate and the number of components is then selected with the
+    one-sided t-test of mixOmics.
 
     Parameters
     ----------
@@ -360,7 +409,8 @@ def tune_splsda(
     TunePLSResult
         The selected variables and components and the error rates.
     """
-    return tune_plsda(
+    validation = match_arg(validation, ("Mfold", "loo"), "validation")
+    return _tune_da(
         X,
         Y,
         ncomp=ncomp,
@@ -372,7 +422,7 @@ def tune_splsda(
         folds_list=folds_list,
         keep_x_grid=keep_x_grid,
         signif_threshold=signif_threshold,
-        **kwargs,
+        sparse=True,
     )
 
 

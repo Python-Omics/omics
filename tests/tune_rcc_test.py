@@ -75,7 +75,7 @@ def test_tune_rcc_tune_method_invalid():
     from pythomics.tools.tune_rcc import tune
 
     with pytest.raises(NotImplementedError):
-        tune(X, Y, method="pls")
+        tune(X, Y, method="unknown")
 
 
 def test_tune_rcc_validation_prefix():

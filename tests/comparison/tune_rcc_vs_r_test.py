@@ -84,7 +84,7 @@ def test_tune_dispatch_matches_tune_rcc(linnerud):
 def test_unknown_method_not_implemented(linnerud):
     X, Y = linnerud
     with pytest.raises(NotImplementedError):
-        tune(X, Y, method="pls")
+        tune(X, Y, method="unknown")
 
 
 def test_nan_does_not_break_scoring(linnerud):
