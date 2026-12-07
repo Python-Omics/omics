@@ -57,7 +57,7 @@ class PLSResult:
     keep_x: list
     keep_y: list
     ind_mat: Any = None
-    classes: np.ndarray | None = None
+    classes: Any = None
     AVE: dict | None = None
     call: dict = field(default_factory=dict)
 

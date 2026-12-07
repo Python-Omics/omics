@@ -34,6 +34,21 @@ def test_unmap_preserves_metadata():
     assert indicator.sample_names == ["s1", "s2", "s3"]
 
 
+def test_unmap_respects_categorical_level_order():
+    classification = pd.Series(
+        pd.Categorical(
+            ["b", "a", "b"],
+            categories=["b", "a"],
+            ordered=True,
+        )
+    )
+    indicator = unmap(classification)
+    np.testing.assert_array_equal(
+        indicator, [[1, 0], [0, 1], [1, 0]]
+    )
+    assert indicator.levels == ["b", "a"]
+
+
 def test_unmap_moves_noise_to_last_column():
     indicator = unmap(
         np.array(["noise", "a", "b"]),

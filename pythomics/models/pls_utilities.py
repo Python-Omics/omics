@@ -73,6 +73,20 @@ def _factor_levels(values):
     return unique
 
 
+def _class_order(classification, values):
+    if (
+        isinstance(classification, pd.Series)
+        and isinstance(classification.dtype, pd.CategoricalDtype)
+    ) or isinstance(classification, pd.Categorical):
+        observed = set(values.tolist())
+        return [
+            level
+            for level in _factor_levels(classification)
+            if level in observed
+        ]
+    return sorted(set(values.tolist()))
+
+
 def _class_sample_names(classification):
     if isinstance(classification, pd.Series):
         if classification.index.nlevels == 1:
@@ -96,7 +110,7 @@ def unmap(classification, groups=None, noise=None):
     sample_names = _class_sample_names(classification)
     levels = _factor_levels(classification)
 
-    classes = sorted(set(y.tolist()))
+    classes = _class_order(classification, y)
     if groups is None:
         groups = classes
     else:

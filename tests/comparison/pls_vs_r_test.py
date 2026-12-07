@@ -240,6 +240,84 @@ def test_splsda_nutrimouse_matches_live_r():
     _compare_common(pyfit, R, da=True)
 
 
+def _r_classes(R, expr):
+    values = np.array(R(f"as.character({expr})"), dtype=str, copy=True)
+    levels = [str(level) for level in R(f"levels({expr})")]
+    return pd.Categorical(values, categories=levels)
+
+
+@pytest.mark.r_oracle
+def test_plsda_srbct_matches_live_r():
+    _, R, _ = _r_bridge()
+    R("data(srbct)")
+    X = np.array(R("as.matrix(srbct$gene)"), dtype=float, copy=True)
+    y = _r_classes(R, "srbct$class")
+
+    R(
+        "fit <- plsda(as.matrix(srbct$gene), srbct$class, ncomp=2, "
+        "scale=TRUE, all.outputs=TRUE)"
+    )
+    pyfit = plsda(X, y, ncomp=2, scale=True, all_outputs=True)
+    _compare_common(pyfit, R, da=True)
+
+
+@pytest.mark.r_oracle
+def test_splsda_srbct_matches_live_r():
+    _, R, _ = _r_bridge()
+    R("data(srbct)")
+    X = np.array(R("as.matrix(srbct$gene)"), dtype=float, copy=True)
+    y = _r_classes(R, "srbct$class")
+
+    R(
+        "fit <- splsda(as.matrix(srbct$gene), srbct$class, ncomp=2, "
+        "keepX=c(10, 5), scale=TRUE, all.outputs=TRUE)"
+    )
+    pyfit = splsda(
+        X, y, ncomp=2, keep_x=[10, 5], scale=True, all_outputs=True
+    )
+    _compare_common(pyfit, R, da=True)
+
+
+@pytest.mark.r_oracle
+def test_plsda_diverse16s_matches_live_r():
+    _, R, _ = _r_bridge()
+    R("data(diverse.16S)")
+    X = np.array(
+        R("as.matrix(diverse.16S$data.TSS)"), dtype=float, copy=True
+    )
+    y = _r_classes(R, "diverse.16S$bodysite")
+
+    R(
+        "fit <- plsda(as.matrix(diverse.16S$data.TSS), "
+        "diverse.16S$bodysite, ncomp=2, scale=TRUE, logratio='CLR', "
+        "all.outputs=TRUE)"
+    )
+    pyfit = plsda(X, y, ncomp=2, scale=True, logratio="CLR",
+                  all_outputs=True)
+    _compare_common(pyfit, R, da=True)
+
+
+@pytest.mark.r_oracle
+def test_splsda_diverse16s_matches_live_r():
+    _, R, _ = _r_bridge()
+    R("data(diverse.16S)")
+    X = np.array(
+        R("as.matrix(diverse.16S$data.TSS)"), dtype=float, copy=True
+    )
+    y = _r_classes(R, "diverse.16S$bodysite")
+
+    R(
+        "fit <- splsda(as.matrix(diverse.16S$data.TSS), "
+        "diverse.16S$bodysite, ncomp=2, keepX=c(10, 5), scale=TRUE, "
+        "logratio='CLR', all.outputs=TRUE)"
+    )
+    pyfit = splsda(
+        X, y, ncomp=2, keep_x=[10, 5], scale=True, logratio="CLR",
+        all_outputs=True,
+    )
+    _compare_common(pyfit, R, da=True)
+
+
 def _dataframes_from_r(R, X_expr, Y_expr):
     X = np.array(R(X_expr), dtype=float, copy=True)
     Y = np.array(R(Y_expr), dtype=float, copy=True)

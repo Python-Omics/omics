@@ -17,11 +17,21 @@ import pytest
 
 from pythomics.models import pls, plsda, spls, splsda
 
-FIXTURE = json.loads(
-    (Path(__file__).parent / "r_reference" / "pls_fixtures.json").read_text(
-        encoding="utf-8"
-    )
-)
+
+def _load_fixtures():
+    fixture = {}
+    directory = Path(__file__).parent / "r_reference"
+    for path in sorted(directory.glob("pls_fixtures_*.json")):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        for key, value in payload.items():
+            if key == "meta":
+                fixture["meta"] = value
+            else:
+                fixture[key] = value
+    return fixture
+
+
+FIXTURE = _load_fixtures()
 ATOL = 1e-10
 
 
@@ -29,8 +39,13 @@ def _matrix(value):
     return np.asarray(value, dtype=float)
 
 
-def _classes(value):
-    return np.asarray(value, dtype=str)
+def _classes(value, levels=None):
+    values = np.asarray(value, dtype=str)
+    if levels is not None:
+        return pd.Categorical(
+            values, categories=[str(level) for level in levels]
+        )
+    return values
 
 
 def _array(value, dtype=float):
@@ -69,7 +84,7 @@ def _fit(dataset, key):
     entry = FIXTURE[dataset][key]
     fit = entry["fit"]
     data = entry.get("data", FIXTURE[dataset]["data"])
-    X_values = _matrix(entry["X"]) if key in ("clr", "nzv") else _matrix(data["X"])
+    X_values = _matrix(entry["X"]) if "X" in entry else _matrix(data["X"])
     columns = fit["names"]["colnames"]["X"]
     if key == "nzv":
         columns = FIXTURE[dataset]["data"]["x_names"] + ["constant"]
@@ -81,28 +96,37 @@ def _fit(dataset, key):
     common = {
         "ncomp": int(fit["ncomp"]),
         "scale": bool(fit["scale"]),
+        "logratio": fit["logratio"],
         "all_outputs": True,
     }
-    if key == "pls":
-        return pls(X, _y_frame(data, fit), **common)
-    if key == "spls":
+    model = entry.get("model", "pls" if key in ("clr", "nzv") else key)
+    if model == "pls":
+        return pls(
+            X,
+            _y_frame(data, fit),
+            mode=fit["mode"],
+            near_zero_var=key == "nzv",
+            **common,
+        )
+    if model == "spls":
         return spls(
             X,
             _y_frame(data, fit),
             keep_x=_nullable(fit["keep_x"]),
             keep_y=_nullable(fit["keep_y"]),
+            mode=fit["mode"],
             **common,
         )
-    if key == "clr":
-        return pls(X, _y_frame(data, fit), logratio="CLR", **common)
-    if key == "nzv":
-        return pls(X, _y_frame(data, fit), near_zero_var=True, **common)
-    if key == "plsda":
-        return plsda(X, _classes(data["y"]), **common)
-    if key == "splsda":
+    if model == "plsda":
+        return plsda(
+            X,
+            _classes(data["y"], fit["names"]["colnames"]["Y"]),
+            **common,
+        )
+    if model == "splsda":
         return splsda(
             X,
-            _classes(data["y"]),
+            _classes(data["y"], fit["names"]["colnames"]["Y"]),
             keep_x=_nullable(fit["keep_x"]),
             **common,
         )
@@ -286,17 +310,27 @@ def _compare_methods(result, methods):
         assert list(actual.columns) == expected_frame["colnames"]
 
 
-@pytest.mark.parametrize(
-    ("dataset", "key"),
-    (
-        ("linnerud", "pls"),
-        ("linnerud", "spls"),
+CASES = (
+    (("linnerud", "pls"), ("linnerud", "spls"))
+    + tuple(
+        ("linnerud", key)
+        for key in sorted(FIXTURE["linnerud"])
+        if key.startswith(("pls_", "spls_"))
+    )
+    + (
         ("linnerud", "clr"),
         ("linnerud", "nzv"),
         ("nutrimouse", "plsda"),
         ("nutrimouse", "splsda"),
-    ),
+        ("srbct", "plsda"),
+        ("srbct", "splsda"),
+        ("diverse16S", "plsda"),
+        ("diverse16S", "splsda"),
+    )
 )
+
+
+@pytest.mark.parametrize(("dataset", "key"), CASES)
 def test_fit_matches_r_fixture(dataset, key):
     entry = FIXTURE[dataset][key]
     result = _align_result(_fit(dataset, key), entry["fit"])

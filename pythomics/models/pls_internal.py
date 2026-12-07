@@ -47,7 +47,7 @@ class PLSCheck:
     da: bool
     tol: float = 1e-6
     max_iter: int = 100
-    classes: np.ndarray | None = None
+    classes: np.ndarray | pd.Categorical | None = None
     ind_mat: ClassIndicator | None = None
 
 
@@ -68,8 +68,14 @@ def _matrix_parts(data, name):
 
 
 def _classes_from_y(Y):
+    categorical = None
     if isinstance(Y, pd.Series):
         values = Y.to_numpy()
+        if isinstance(Y.dtype, pd.CategoricalDtype):
+            categorical = Y.cat
+    elif isinstance(Y, pd.Categorical):
+        values = Y.to_numpy()
+        categorical = Y
     else:
         values = np.asarray(Y)
     if values.ndim != 1:
@@ -78,6 +84,12 @@ def _classes_from_y(Y):
         raise ValueError("'Y' contains missing values.")
     if np.unique(values).size < 2:
         raise ValueError("'Y' should be a factor with more than one level")
+    if categorical is not None:
+        return pd.Categorical(
+            values,
+            categories=categorical.categories,
+            ordered=categorical.ordered,
+        )
     return values
 
 
