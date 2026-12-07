@@ -89,9 +89,14 @@ predict_fixture <- function(pred) {
 }
 
 prediction_fixture <- function(fit, newdata) {
+  prediction <- if (is(fit, "DA")) {
+    predict(fit, newdata = newdata, dist = "all")
+  } else {
+    predict(fit, newdata = newdata)
+  }
   list(
     newdata = m2list(newdata),
-    result = predict_fixture(predict(fit, newdata = newdata))
+    result = predict_fixture(prediction)
   )
 }
 
