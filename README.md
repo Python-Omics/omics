@@ -34,6 +34,27 @@ print(result.summary())
 See [docs/rcc.md](docs/rcc.md) for plots, cross-validation, and the full
 R-compatibility matrix.
 
+## Quick start: PLS family
+
+```python
+from sklearn.datasets import load_linnerud
+
+from pythomics.models import pls, spls
+
+data = load_linnerud()
+X = data["data"].astype(float)
+Y = data["target"].astype(float)
+
+fit = pls(X, Y, ncomp=2, mode="regression")
+sparse = spls(X, Y, ncomp=2, keep_x=[2, 1], keep_y=[3, 2])
+print(fit.predict(X[:5])["predict"].shape)
+print(sparse.vip())
+```
+
+The PLS family includes `pls`, `spls`, `plsda`, and `splsda`, plus prediction,
+variable selection, VIP, summaries, CLR, and near-zero variance utilities. See
+[docs/pls.md](docs/pls.md) for the API, measured R verification, and limitations.
+
 ## Tests
 
 ```bash

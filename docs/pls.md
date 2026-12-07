@@ -22,6 +22,25 @@ result class with `is_da == True`.
 
 ---
 
+## Contents
+
+- [Installation and import](#installation-and-import)
+- [Quick start](#quick-start)
+- [API reference](#api-reference)
+  - [`pls` and `spls`](#pls-and-spls)
+  - [`plsda` and `splsda`](#plsda-and-splsda)
+  - [`PLSResult`](#plsresult)
+  - [Result methods](#plsresult-methods)
+- [Utility functions](#utility-functions)
+- [Algorithm and R compatibility](#algorithm-and-r-compatibility)
+- [Equivalence matrix](#equivalence-matrix)
+- [Verification](#verification)
+- [Limitations and out of scope](#limitations-and-out-of-scope)
+- [Common errors](#common-errors)
+- [References](#references)
+
+---
+
 ## Installation and import
 
 ```python
@@ -96,7 +115,7 @@ print(fit.predict(X[:4])["class"]["max.dist"].shape)
 
 ## API reference
 
-### `pls`
+### `pls` and `spls`
 
 ```python
 pls(
@@ -112,15 +131,7 @@ pls(
     all_outputs=True,
     verbose_call=False,
 )
-```
 
-Fits a two-block PLS model. `mode` is one of `"regression"`, `"canonical"`,
-`"invariant"` or `"classic"`. `X` and `Y` can be NumPy arrays or pandas
-DataFrames; DataFrame row/column names are preserved in `result.names`.
-
-### `spls`
-
-```python
 spls(
     X,
     Y,
@@ -136,6 +147,10 @@ spls(
     all_outputs=True,
 )
 ```
+
+Fits a two-block PLS model. `mode` is one of `"regression"`, `"canonical"`,
+`"invariant"` or `"classic"`. `X` and `Y` can be NumPy arrays or pandas
+DataFrames; DataFrame row/column names are preserved in `result.names`.
 
 Sparse PLS. `keep_x` and `keep_y` are vectors of length `ncomp` (or a scalar);
 missing components are filled with all variables, matching R. If `keep_x` is
@@ -279,8 +294,9 @@ unmap(classification, groups=None, noise=None) -> ClassIndicator
 
 Converts a class vector into a 0/1 indicator matrix. The result is a
 `ClassIndicator` NumPy subclass with `levels` and optional `sample_names`
-attributes. Factor/categorical level order is preserved in `levels`; indicator
-columns follow the sorted class order (as in R's `unmap`).
+attributes. For categorical inputs, observed indicator columns follow the
+categorical level order, matching R factors; unused levels are omitted. For
+ordinary arrays and non-categorical Series, classes use sorted unique order.
 
 ### `map_classes`
 
@@ -320,22 +336,19 @@ returns zeros.
 
 ## Algorithm and R compatibility
 
-The implementation uses the same two-block MINT engine used by the rest of
-`pythomics`:
+The implementation calls the shared two-block `internal_mint_block` engine with
+design `[[0, 1], [1, 0]]`, the Horst scheme, and `init="svd"`. PLS sets
+`normalize_svd_sign=False`; it does not force a deterministic sign convention.
+Regression/DA leaves the response block un-deflated, while canonical, classic,
+and invariant modes apply their corresponding deflation rules. `scale=True`
+centers and divides each column by its sample standard deviation (`ddof=1`).
 
-- design `[[0, 1], [1, 0]]`, Horst scheme, SVD initialization;
-- NIPALS deflation, with Y not deflated for regression/DA;
-- `scale=True` centers and divides by the sample standard deviation (`ddof=1`);
-- SVD signs are not normalized, matching the LAPACK behavior used by R for
-  these sizes. Component signs can still differ in some cases; align signs
-  before comparing matrices.
-
-Verified against `mixOmics` 6.39.0 (commit
-`b46a71a431d95435da6578ea4652b5e7dec69132`) on `linnerud` and `nutrimouse`.
-Variates, loadings, `loadings.star`, `mat.c`, `prop_expl_var`, VIP,
-`selectVar`, `summary` communicabilities/redundancy and `predict` outputs match
-to floating-point precision. DA predictions match after aligning component
-signs.
+For `init="svd"`, R forms `crossprod(X, Y)` and calls `rARPACK::svds` when the
+cross-product has more than three columns. Python uses NumPy's full SVD
+(`gesdd`). Singular-vector signs are mathematically arbitrary, so signed
+variates, loadings, `loadings.star`, and `mat.c` can differ even when the fitted
+subspaces and predictions agree. See [Verification](#verification) for the
+measured nutrimouse example and driver-level diagnostics.
 
 ### R argument mapping
 
@@ -364,10 +377,89 @@ signs.
 
 ---
 
+## Equivalence matrix
+
+| Feature | Status | Verified behavior or boundary |
+|---|---|---|
+| `pls` regression/canonical/classic/invariant modes | Verified | Both scaling settings, multiple component counts, and fitted outputs. |
+| `spls` modes and component-wise `keep_x`/`keep_y` | Verified | Multiple sparsity patterns and component counts. |
+| `plsda` and `splsda` | Verified | `nutrimouse` and full `srbct`; factor level order is preserved. |
+| `predict` for PLS/sPLS and DA `dist="all"` | Verified | Fixture predictions include responses, variates, coefficients, centroids, and class labels. |
+| `select_var`, `vip`, `print`, regression `summary` | Verified | Compared to R fixtures and live R tests. |
+| Near-zero variance filtering and CLR | Verified | `linnerud` NZV case and real compositional `diverse.16S` data. |
+| Python DA `summary()` | Extension | Python returns `PLSSummary`; R `summary.plsda` errors with `argument of length 0`. |
+| Python result containers and 0-based NZV positions | Extension | Python dictionaries, arrays, DataFrames, and 0-based positions expose equivalent values with Python-native structure. |
+| `keep_y` for DA models | Not applicable | DA response is a class vector converted to its indicator matrix; `splsda` exposes `keep_x`. |
+| Multilevel, plotting, tuning/performance, block/MINT/DIABLO, ILR | Out of scope | Not implemented in this two-block PLS family. |
+
+---
+
+## Verification
+
+- R reference: `mixOmics` 6.39.0, commit
+  `b46a71a431d95435da6578ea4652b5e7dec69132`; R 4.6.1.
+- Fixtures are generated by
+  `tests/comparison/r_reference/generate_pls_fixtures.R` into one JSON file per
+  dataset. Large datasets use deterministic feature subsets in fixtures:
+  40 of 2308 `srbct` genes and 60 of 1674 `diverse.16S` TSS features. Live
+  `r_oracle` tests use complete datasets.
+- Regenerate fixtures:
+
+  ```bash
+  Rscript tests/comparison/r_reference/generate_pls_fixtures.R \
+    tests/comparison/r_reference
+  ```
+
+- Fixture coverage: 24 fitted cases across `linnerud`, `nutrimouse`, `srbct`,
+  and `diverse16S`, including PLS/sPLS modes and scales, DA predictions with
+  `dist="all"`, near-zero variance, and CLR.
+- Before sign adjustment, one component differs in `nutrimouse/plsda`: the
+  second component of both X and Y variates. All other fixture cases have zero
+  sign-flipped columns. This pinned run measures component 2; it does not
+  reproduce the component-1 inversion reported in an earlier review.
+- The complete-data live oracle also measures one sign-flipped component in
+  `srbct/plsda` (component 2 in both X and Y); the deterministic 40-gene fixture
+  subset has no sign flip for this case.
+- SVD diagnosis for `nutrimouse/plsda`: the first R/Python cross-product
+  matrices differ by at most `1.42e-14`; the second residual matrices differ by
+  at most `2.49e-14`. On the first residual, R `svds` and SciPy `gesdd`/`gesvd`
+  singular vectors have dot products `+1` for both U and V. On the second
+  residual, R `svds` has dot products `-1` for U and V relative to R full `svd`
+  and SciPy `gesdd`/`gesvd`; this iterative-SVD sign choice accounts for the
+  measured component-2 sign reversal. No global deterministic sign rule is
+  applied in the PLS path.
+- The paired sign reversal leaves predicted responses/class labels, VIP,
+  explained-variance magnitudes, and communalities/redundancy invariant. Signed
+  variates, loadings, `loadings.star`, `mat.c`, selected loading values,
+  prediction variates, and centroids are sign-sensitive.
+- Maximum fixture absolute difference after applying only the declared sign
+  flip: `1.14e-13` (tolerance `atol=1e-6`, `rtol=0`). Full dataset dimensions
+  are `linnerud` 20×3/20×3, `nutrimouse` genes 40×120, `srbct` 63×2308, and
+  `diverse.16S` TSS 162×1674.
+- Verification run: 24 fixture comparisons passed; the non-`r_oracle`,
+  non-timing suite reported 425 passed and 1 xfailed; the live `r_oracle` suite
+  reported 32 passed and 1 xfailed. The environment-sensitive timing marker
+  passed once, then failed twice on the unrelated `time_gram_form` slope
+  threshold (measured 1.387 and 1.385; required `>1.5`).
+- The comparison notebook writes tables and plots to
+  `results/pls_r_vs_python/`:
+  [`pls_r_vs_python.ipynb`](../tests/comparison/pls_r_vs_python.ipynb).
+- Test commands:
+
+  ```bash
+  python -m pytest -m "not r_oracle and not timing" -q
+  python -m pytest -m r_oracle -q
+  python -m pytest -m timing -q
+  python -m pytest tests/comparison/pls_vs_r_fixture_test.py -q
+  ```
+
+---
+
 ## Limitations and out of scope
 
 The following mixOmics features are not implemented for PLS:
 
+- missing-value (`NaN`) handling;
 - multilevel decomposition (`multilevel`);
 - PLS visualization (`plotIndiv`, `plotVar`, `plotLoadings`, `cim`, `network`);
 - tuning and performance (`perf`, `tune`, `auroc`, `confusion`);
@@ -391,3 +483,20 @@ behavior.
   not match the training data.
 - CLR errors — input contains zeros or negative values; add a positive offset
   before fitting.
+
+---
+
+## References
+
+1. Wold, S., Sjöström, M., Eriksson, L. (2001). *PLS-regression: a basic tool
+   of chemometrics.* Chemometrics and Intelligent Laboratory Systems, 58(2),
+   109–130.
+2. Barker, M., Rayens, W. (2003). *Partial least squares for discrimination.*
+   Journal of Chemometrics, 17(3), 166–173.
+3. Rohart, F., Gautier, B., Singh, A., Lê Cao, K.-A. (2017). *mixOmics: An R
+   package for 'omics feature selection and multiple data integration.* PLOS
+   Computational Biology, 13(11), e1005752.
+4. mixOmics source: `pls`, `spls`, `plsda`, `splsda`,
+   `internal_wrapper.mint`, `internal_mint.block`, and
+   `internal_mint.block_helpers.R`, pinned at commit
+   `b46a71a431d95435da6578ea4652b5e7dec69132`.
