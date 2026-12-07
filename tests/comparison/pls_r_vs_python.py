@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import warnings
 from pathlib import Path
 
 import matplotlib
@@ -40,6 +41,7 @@ for path in (ROOT, COMPARISON_DIR):
         sys.path.insert(0, str(path))
 
 import pls_vs_r_fixture_test as fixture_test  # noqa: E402
+import pls_vs_r_nan_fixture_test as nan_fixture_test  # noqa: E402
 
 ATOL = 1e-6
 
@@ -59,7 +61,14 @@ def _max_abs_diff(reference, candidate) -> float:
         return float("inf")
     if reference.size == 0:
         return 0.0
-    return float(np.max(np.abs(reference - candidate)))
+    reference_missing = np.isnan(reference)
+    candidate_missing = np.isnan(candidate)
+    if not np.array_equal(reference_missing, candidate_missing):
+        return float("inf")
+    observed = ~reference_missing
+    if not observed.any():
+        return 0.0
+    return float(np.max(np.abs(reference[observed] - candidate[observed])))
 
 
 def _case_outputs(dataset: str, key: str) -> tuple[list[dict], dict]:
@@ -178,6 +187,163 @@ def compare_fixtures() -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(output_rows), pd.DataFrame(sign_rows)
 
 
+def compare_nan_fixtures() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compare all deterministic NaN fixtures and declared signs."""
+    output_rows = []
+    sign_rows = []
+    for key in sorted(nan_fixture_test.FIXTURE["cases"]):
+        entry = nan_fixture_test.FIXTURE["cases"][key]
+        reference = entry["fit"]
+        result = nan_fixture_test._fit_case(key)
+        expected_flips = nan_fixture_test.EXPECTED_SIGN_FLIPS[key]
+        measured_flips = nan_fixture_test._measure_sign_flips(result, reference)
+        if measured_flips != expected_flips:
+            raise AssertionError(
+                f"NaN case {key}: measured sign flips {measured_flips}, "
+                f"expected {expected_flips}"
+            )
+        result = nan_fixture_test._apply_sign_flips(result, expected_flips)
+
+        def add(output: str, expected, actual) -> None:
+            output_rows.append(
+                {
+                    "dataset": "deterministic_nan",
+                    "case": key,
+                    "output": output,
+                    "max_abs_diff": _max_abs_diff(expected, actual),
+                }
+            )
+
+        add("X", nan_fixture_test._matrix(reference["X"]), result.X)
+        add("input_X", nan_fixture_test._matrix(reference["input_X"]), result.input_X)
+        if result.is_da:
+            np.testing.assert_array_equal(
+                np.asarray(result.classes, dtype=str),
+                np.asarray(reference["Y"], dtype=str),
+            )
+            add("ind_mat", nan_fixture_test._matrix(reference["ind_mat"]), result.ind_mat)
+        else:
+            add("Y", nan_fixture_test._matrix(reference["Y"]), result.Y)
+            add("input_Y", nan_fixture_test._matrix(entry["Y"]), result.input_Y)
+
+        for block in ("X", "Y"):
+            add(
+                f"variates_{block}",
+                nan_fixture_test._matrix(reference["variates"][block]),
+                result.variates[block],
+            )
+            add(
+                f"loadings_{block}",
+                nan_fixture_test._matrix(reference["loadings"][block]),
+                result.loadings[block],
+            )
+            add(
+                f"loadings_star_{block}",
+                nan_fixture_test._matrix(reference["loadings_star"][block]),
+                result.loadings_star[block],
+            )
+            add(
+                f"prop_expl_var_{block}",
+                np.asarray(reference["prop_expl_var"][block], dtype=float),
+                result.prop_expl_var[block],
+            )
+        if reference["mat_c"] is not None:
+            add("mat_c", nan_fixture_test._matrix(reference["mat_c"]), result.mat_c)
+
+        sign_rows.append(
+            {
+                "dataset": "deterministic_nan",
+                "case": key,
+                "X_sign_flip_components": ",".join(map(str, measured_flips["X"])),
+                "Y_sign_flip_components": ",".join(map(str, measured_flips["Y"])),
+                "X_sign_flip_count": len(measured_flips["X"]),
+                "Y_sign_flip_count": len(measured_flips["Y"]),
+            }
+        )
+
+        if "prediction" in entry:
+            prediction = entry["prediction"]
+            newdata = pd.DataFrame(
+                nan_fixture_test._matrix(prediction["newdata"]),
+                columns=nan_fixture_test.FIXTURE["data"]["x_names"],
+            )
+            actual = result.predict(newdata)
+            add("predict", nan_fixture_test._array(prediction["predict"]), actual["predict"])
+            add("predict_variates", nan_fixture_test._array(prediction["variates"]), actual["variates"])
+            add("predict_B_hat", nan_fixture_test._array(prediction["B_hat"]), actual["B.hat"])
+            if "class" in prediction:
+                add("predict_centroids", nan_fixture_test._array(prediction["centroids"]), actual["centroids"])
+                for distance, expected_class in prediction["class"].items():
+                    np.testing.assert_array_equal(
+                        actual["class"][distance],
+                        nan_fixture_test._array(expected_class, dtype=str),
+                    )
+
+    nipals_reference = nan_fixture_test.FIXTURE["nipals"]
+    for label, source in (("nipals_no_missing", "X"), ("nipals_with_missing", "X_missing")):
+        decomposition = nan_fixture_test.nipals(
+            nan_fixture_test._matrix(nipals_reference[source]), ncomp=2
+        )
+        expected = nipals_reference[
+            "no_missing" if source == "X" else "with_missing"
+        ]
+        for output in ("eig", "t", "p"):
+            if output == "eig":
+                reference = np.asarray(expected[output], dtype=float)
+            else:
+                reference = nan_fixture_test._matrix(expected[output])
+            output_rows.append(
+                {
+                    "dataset": "deterministic_nan",
+                    "case": label,
+                    "output": f"nipals_{output}",
+                    "max_abs_diff": _max_abs_diff(reference, decomposition[output]),
+                }
+            )
+        sign_rows.append(
+            {
+                "dataset": "deterministic_nan",
+                "case": label,
+                "X_sign_flip_components": "",
+                "Y_sign_flip_components": "",
+                "X_sign_flip_count": 0,
+                "Y_sign_flip_count": 0,
+            }
+        )
+
+    nipals_missing = nan_fixture_test._matrix(nipals_reference["X_missing"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        imputed_n2 = nan_fixture_test.impute_nipals(nipals_missing, ncomp=2)
+        imputed_n4 = nan_fixture_test.impute_nipals(nipals_missing, ncomp=4)
+    for label, actual, reference_key in (
+        ("impute_nipals_ncomp2", imputed_n2, "imputed_n2"),
+        ("impute_nipals_ncomp4", imputed_n4, "imputed_n4"),
+    ):
+        output_rows.append(
+            {
+                "dataset": "deterministic_nan",
+                "case": label,
+                "output": "imputed_matrix",
+                "max_abs_diff": _max_abs_diff(
+                    nan_fixture_test._matrix(nipals_reference[reference_key]), actual
+                ),
+            }
+        )
+        sign_rows.append(
+            {
+                "dataset": "deterministic_nan",
+                "case": label,
+                "X_sign_flip_components": "",
+                "Y_sign_flip_components": "",
+                "X_sign_flip_count": 0,
+                "Y_sign_flip_count": 0,
+            }
+        )
+
+    return pd.DataFrame(output_rows), pd.DataFrame(sign_rows)
+
+
 def load_full_dataset_dimensions() -> pd.DataFrame:
     """Load complete mixOmics datasets in R and return their matrix sizes."""
     import subprocess
@@ -230,6 +396,10 @@ def save_results(
         "expected_sign_flips": {
             f"{dataset}:{key}": flips
             for (dataset, key), flips in fixture_test.expected_sign_flips.items()
+        },
+        "nan_expected_sign_flips": {
+            key: flips
+            for key, flips in nan_fixture_test.EXPECTED_SIGN_FLIPS.items()
         },
         "python": sys.version,
     }
@@ -298,10 +468,29 @@ def _save_sign_plot(metrics: pd.DataFrame, path: Path) -> None:
 def run_comparison(out_dir: Path, make_plots: bool = True) -> dict:
     """Run the fixture comparison and write its result artifacts."""
     output_metrics, sign_metrics = compare_fixtures()
+    nan_output_metrics, nan_sign_metrics = compare_nan_fixtures()
     plot_paths = save_results(output_metrics, sign_metrics, out_dir, make_plots)
+    out_dir = Path(out_dir)
+    nan_output_metrics.to_csv(out_dir / "pls_nan_comparison.csv", index=False)
+    nan_sign_metrics.to_csv(out_dir / "pls_nan_sign_flips.csv", index=False)
+    if make_plots:
+        _save_error_heatmap(
+            nan_output_metrics, out_dir / "pls_nan_max_abs_differences.png"
+        )
+        _save_sign_plot(
+            nan_sign_metrics, out_dir / "pls_nan_sign_flip_columns.png"
+        )
+        plot_paths.extend(
+            [
+                out_dir / "pls_nan_max_abs_differences.png",
+                out_dir / "pls_nan_sign_flip_columns.png",
+            ]
+        )
     return {
         "output_metrics": output_metrics,
         "sign_metrics": sign_metrics,
+        "nan_output_metrics": nan_output_metrics,
+        "nan_sign_metrics": nan_sign_metrics,
         "full_dataset_dimensions": load_full_dataset_dimensions(),
         "plot_paths": plot_paths,
     }
@@ -333,6 +522,16 @@ def main(argv=None) -> int:
     )
     print("\nMeasured sign flips:")
     print(result["sign_metrics"].to_string(index=False))
+    print("\nNaN comparison maximum differences:")
+    print(
+        result["nan_output_metrics"]
+        .groupby("output")["max_abs_diff"]
+        .max()
+        .sort_values(ascending=False)
+        .to_string()
+    )
+    print("\nNaN sign flips:")
+    print(result["nan_sign_metrics"].to_string(index=False))
     print("\nFull R dataset dimensions:")
     print(result["full_dataset_dimensions"].to_string(index=False))
     print("\nSaved to:", args.output_dir)
