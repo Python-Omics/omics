@@ -273,8 +273,12 @@ print(dataset.gene.shape, list(dataset.class_.cat.categories))
 ```
 
 The datasets are the ones shipped with mixOmics and are redistributed under the
-same AGPL-3.0-only terms; see the `NOTICE` file. They are exported from the
-upstream `.rda` files by `scripts/export_mixomics_datasets.R`.
+same AGPL-3.0-only terms; see the `NOTICE` file. They are distributed with the
+project: the compressed payloads live in `pythomics/datasets/data` and are
+included in the wheel and the sdist. They are exported from the upstream `.rda`
+files by `scripts/export_mixomics_datasets.R`, which writes every numeric value
+with 17 significant digits so that the R → CSV → pandas round-trip is exact;
+`tests/datasets_test.py` verifies that against live R.
 
 ---
 

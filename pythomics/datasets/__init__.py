@@ -16,6 +16,7 @@ objects that keep the row and column names used in R.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -180,20 +181,50 @@ class Srbct(Dataset):
         return self.class_
 
 
+def _read_csv(path: Path, **kwargs) -> pd.DataFrame:
+    """Read an exported CSV keeping empty strings distinct from missing values.
+
+    The exporter writes R's ``NA`` as the ``NA`` token and empty strings as
+    empty fields, so only the former is treated as missing.
+    """
+    return pd.read_csv(
+        path,
+        keep_default_na=False,
+        na_values=["NA"],
+        **kwargs,
+    )
+
+
 def _read_matrix(path: Path) -> pd.DataFrame:
     """Read a matrix exported by ``scripts/export_mixomics_datasets.R``."""
-    frame = pd.read_csv(path, index_col=0)
+    frame = _read_csv(path, index_col=0)
     frame.index = frame.index.astype(str)
     frame.columns = frame.columns.astype(str)
     return frame
 
 
 def _read_factor(path: Path) -> pd.Series:
-    """Read a factor exported as integer codes plus a ``.levels`` sidecar."""
+    """Read a factor exported as integer codes plus a ``.levels.json`` sidecar."""
     codes = pd.read_csv(path)["value"].to_numpy(dtype=int)
-    levels = Path(f"{path}.levels").read_text(encoding="utf-8").splitlines()
-    series = pd.Categorical.from_codes(codes - 1, categories=levels)
+    payload = json.loads(Path(f"{path}.levels.json").read_text(encoding="utf-8"))
+    series = pd.Categorical.from_codes(codes - 1, categories=payload["value"])
     return pd.Series(series, name="value")
+
+
+def _read_data_frame(path: Path) -> pd.DataFrame:
+    """Read a data frame, restoring the factor columns of its sidecar."""
+    frame = _read_csv(path, index_col=0)
+    frame.index = frame.index.astype(str)
+    frame.columns = frame.columns.astype(str)
+    sidecar = Path(f"{path}.levels.json")
+    if sidecar.exists():
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+        for column, levels in payload.items():
+            codes = frame[column].to_numpy(dtype=int)
+            frame[column] = pd.Categorical.from_codes(
+                codes - 1, categories=levels
+            )
+    return frame
 
 
 def _read_numeric_vector(path: Path) -> pd.Series:
@@ -203,10 +234,10 @@ def _read_numeric_vector(path: Path) -> pd.Series:
 
 
 def _read_list(path: Path) -> pd.DataFrame:
-    """Read a named list exported as a CSV frame plus a ``.names`` sidecar."""
+    """Read a named list exported as a CSV frame plus a ``.names.json`` sidecar."""
     frame = pd.read_csv(path)
-    names = Path(f"{path}.names").read_text(encoding="utf-8").splitlines()
-    frame.columns = names
+    payload = json.loads(Path(f"{path}.names.json").read_text(encoding="utf-8"))
+    frame.columns = payload["elements"]
     return frame
 
 
@@ -267,7 +298,9 @@ def load_liver_toxicity() -> LiverToxicity:
     return LiverToxicity(
         gene=_read_matrix(DATA_DIR / "liver.toxicity_gene.csv.gz"),
         clinic=_read_matrix(DATA_DIR / "liver.toxicity_clinic.csv.gz"),
-        treatment=_read_matrix(DATA_DIR / "liver.toxicity_treatment.csv.gz"),
+        treatment=_read_data_frame(
+            DATA_DIR / "liver.toxicity_treatment.csv.gz"
+        ),
     )
 
 
@@ -283,7 +316,7 @@ def load_diverse_16S() -> Diverse16S:
         data_TSS=_read_matrix(DATA_DIR / "diverse.16S_data.TSS.csv.gz"),
         data_raw=_read_matrix(DATA_DIR / "diverse.16S_data.raw.csv.gz"),
         taxonomy=_read_matrix(DATA_DIR / "diverse.16S_taxonomy.csv.gz"),
-        indiv=_read_matrix(DATA_DIR / "diverse.16S_indiv.csv.gz"),
+        indiv=_read_data_frame(DATA_DIR / "diverse.16S_indiv.csv.gz"),
         bodysite=_read_factor(DATA_DIR / "diverse.16S_bodysite.csv.gz"),
         sample=_read_numeric_vector(DATA_DIR / "diverse.16S_sample.csv.gz"),
     )

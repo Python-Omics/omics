@@ -57,9 +57,12 @@ nutrimouse.rda
 nutrimouse.csv
 nutrimouse.zip
 
-# Los payloads de los datasets de ejemplo de mixOmics no se versionan:
-# se generan localmente con scripts/export_mixomics_datasets.R.
-pythomics/datasets/data/
+# Los payloads de los datasets de ejemplo de mixOmics se versionan: se
+# regeneran con scripts/export_mixomics_datasets.R.
+!pythomics/datasets/data/
+!pythomics/datasets/data/*.csv.gz
+!pythomics/datasets/data/*.csv.gz.levels.json
+!pythomics/datasets/data/*.csv.gz.names.json
 
 extras/
 PLAN.md

@@ -31,7 +31,7 @@ BibTeX (from mixOmics inst/CITATION):
 Datasets/fixtures derived from mixOmics:
 - tests/comparison/r_reference/rcc_fixtures.json and generation script tests/comparison/r_reference/generate_rcc_fixtures.R: generated using mixOmics as reference/oracle; upstream mixOmics is AGPL-3.0-only.
 - tests/comparison/r_reference/pls_fixtures_*.json and pls_nan_fixtures.json, with the scripts that generate them: generated using mixOmics as reference/oracle; upstream mixOmics is AGPL-3.0-only.
-- pythomics/datasets/data/: the example datasets shipped with mixOmics (linnerud, nutrimouse, multidrug, liver.toxicity, diverse.16S and srbct). The compressed payloads are not versioned: scripts/export_mixomics_datasets.R exports them from the upstream .rda files into the local working tree, and pythomics.datasets loads them from there. The datasets themselves are the upstream mixOmics data, distributed under the AGPL-3.0-only terms declared by mixOmics; per-dataset licensing should be re-verified by downstream redistributors.
+- pythomics/datasets/data/: the example datasets shipped with mixOmics (linnerud, nutrimouse, multidrug, liver.toxicity, diverse.16S and srbct). The compressed payloads are versioned and distributed with the wheel and the sdist; scripts/export_mixomics_datasets.R regenerates them from the upstream .rda files, writing every numeric value with 17 significant digits so that the round-trip is exact. The datasets are the upstream mixOmics data, distributed under the AGPL-3.0-only terms declared by mixOmics; per-dataset licensing should be re-verified by downstream redistributors.
 - Any other packaged/embedded datasets derived from mixOmics data should be attributed to mixOmics and distributed under compatible terms.
 
 Runtime wrappers:
