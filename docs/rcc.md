@@ -393,8 +393,10 @@ Methods: `print()` and `summary()` (dict with optima, grids, matrix and call).
 tune(X, Y, method="rcc", **kwargs)
 ```
 
-Dispatcher analogous to R's `tune`. Only `method="rcc"` is implemented
-(delegates to `tune_rcc`); other methods raise `NotImplementedError`.
+Dispatcher analogous to R's `tune`. The methods `"rcc"`, `"pls"`, `"spls"`,
+`"plsda"` and `"splsda"` are implemented; `"rcc"` delegates to `tune_rcc` and
+the PLS methods to the routines of [`docs/perf_tune.md`](perf_tune.md). Any
+other method raises `NotImplementedError`.
 
 ---
 
@@ -580,6 +582,7 @@ Notable differences:
 | Loadings | `loadings_rcc` | `selectVar.mixo_pls` / `get.name.and.value` | Exact order and values | Fixture and live R tests |
 | Loading plot | `plot_loadings_rcc` | `plotLoadings.rcc` | R method missing; Python equivalent, verified after registration | Live R oracle |
 | Tuning | `tune_rcc` | `tune.rcc` | Grid/LOO exact; `Mfold` RNG differs by design | `tune_rcc` tests |
+| Generic dispatcher | `tune` | `tune` | `method="rcc"`, `"pls"`, `"spls"`, `"plsda"`, `"splsda"` | `tune_rcc_test.py`, `tune_pls_test.py` |
 | Explained variance | `explained_variance` | `mixOmics:::explained_variance` | Exact | `rcc_methods_test.py` |
 | Network / arrow plots | not ported | `network.rcc`, `plotArrow.rcc` | Out of scope (X1) | — |
 

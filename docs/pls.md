@@ -16,9 +16,15 @@ mixOmics workflows:
 | `vip(object)` | `PLSResult.vip()` |
 | `summary(object)` | `PLSResult.summary()` |
 | `print(object)` | `print(result)` / `result.print()` |
+| `perf(object, ...)` | `PLSResult.perf(...)` / `pythomics.tools.perf_pls` |
+| `auroc(object, ...)` | `PLSResult.auroc(...)` / `pythomics.tools.auroc` |
+| `tune.pls`, `tune.spls`, `tune.plsda`, `tune.splsda` | `pythomics.tools.tune_pls`, `tune_spls`, `tune_plsda`, `tune_splsda` |
 
 The functions return a `PLSResult`. DA models (`plsda`, `splsda`) use the same
 result class with `is_da == True`.
+
+The cross-validation utilities (`perf`, `tune`) are documented in
+[`docs/perf_tune.md`](perf_tune.md).
 
 ---
 
@@ -32,6 +38,7 @@ result class with `is_da == True`.
   - [`PLSResult`](#plsresult)
   - [Result methods](#plsresult-methods)
 - [Utility functions](#utility-functions)
+- [Performance and tuning](#performance-and-tuning)
 - [Algorithm and R compatibility](#algorithm-and-r-compatibility)
 - [Equivalence matrix](#equivalence-matrix)
 - [Missing values](#missing-values)
@@ -260,6 +267,26 @@ result.vip()
 Returns a pandas DataFrame of VIP values with variables as rows and components
 as columns.
 
+#### `perf`
+
+```python
+result.perf(**kwargs)
+```
+
+Cross-validates the model and returns the performance measures of mixOmics
+(`MSEP`, `RMSEP`, `R2`, `Q2`, `Q2.total`, `RSS`, `PRESS`, ...) for the
+regression models, or the cross-validated error rates for the discriminant
+ones. See [`docs/perf_tune.md`](perf_tune.md).
+
+#### `auroc`
+
+```python
+result.auroc(newdata=None, outcome_test=None, **kwargs)
+```
+
+Returns the ROC curves and the AUC of the model, per class and component. See
+[`docs/perf_tune.md`](perf_tune.md).
+
 #### `summary`
 
 ```python
@@ -348,6 +375,30 @@ missing numeric matrices. `impute_nipals` reconstructs the matrix from those
 components and replaces only the NaN entries. If X has no NaNs it logs the
 mixOmics message and returns an unchanged copy. Entirely missing rows or columns
 are rejected, matching `mixOmics::nipals`.
+
+---
+
+## Performance and tuning
+
+The cross-validation utilities of the PLS family live in
+`pythomics.tools`:
+
+```python
+from pythomics.tools import perf_pls, perf_plsda, tune_pls, tune_spls
+from pythomics.tools import tune_plsda, tune_splsda
+```
+
+A fitted model exposes the assessment directly:
+
+```python
+model = pls(dataset.exercise, dataset.physiological, ncomp=2)
+assessment = model.perf(folds=4, seed=42)
+print(assessment.measures.head())
+```
+
+The full description of the measures, of the selection criteria and of the
+intentional differences with mixOmics is in
+[`docs/perf_tune.md`](perf_tune.md).
 
 ---
 
@@ -588,12 +639,13 @@ The following mixOmics features are not implemented for PLS:
 
 - multilevel decomposition (`multilevel`);
 - PLS visualization (`plotIndiv`, `plotVar`, `plotLoadings`, `cim`, `network`);
-- tuning and performance (`perf`, `tune`, `auroc`, `get.BER`,
-  `get.confusion_matrix`), including their NaN behavior;
 - NaN handling in MINT multi-study, DIABLO, block PLS, or MINT PLS; NaN support
   is scoped to the single-study two-block PLS family;
 - ILR and other log-ratio transformations beyond CLR.
 - packaging changes to `requires-python` and CI changes.
+
+The performance assessment (`perf`) and the model selection (`tune`) are
+implemented; see [`docs/perf_tune.md`](perf_tune.md).
 
 ---
 

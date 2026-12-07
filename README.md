@@ -55,6 +55,33 @@ The PLS family includes `pls`, `spls`, `plsda`, and `splsda`, plus prediction,
 variable selection, VIP, summaries, CLR, and near-zero variance utilities. See
 [docs/pls.md](docs/pls.md) for the API, measured R verification, and limitations.
 
+## Quick start: perf and tune
+
+```python
+from pythomics.datasets import load_linnerud
+from pythomics.models import pls
+from pythomics.tools import perf_pls, tune_spls
+
+dataset = load_linnerud()
+model = pls(dataset.exercise, dataset.physiological, ncomp=2)
+
+assessment = perf_pls(model, folds=4, seed=42)
+print(assessment.measures.head())
+
+selection = tune_spls(
+    dataset.exercise, dataset.physiological, ncomp=2,
+    folds_list=[range(0, 5), range(5, 10), range(10, 15), range(15, 20)],
+    keep_x_grid=[1, 2, 3],
+)
+print(selection.choice_keep_x, selection.choice_ncomp)
+```
+
+`perf` and `tune` reproduce the cross-validation of `mixOmics::perf()`,
+`tune.pls`, `tune.spls`, `tune.plsda` and `tune.splsda`, with the confusion
+matrix, the Balanced Error Rate and the AUC utilities. See
+[docs/perf_tune.md](docs/perf_tune.md) for the API, the intentional differences
+with R, and the measured verification.
+
 ## Quick start: PCA
 
 ```python
