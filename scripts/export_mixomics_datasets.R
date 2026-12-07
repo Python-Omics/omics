@@ -98,6 +98,10 @@ write_data_frame <- function(frame, path) {
   exported <- as.data.frame(
     text_columns(columns), stringsAsFactors = FALSE, check.names = FALSE
   )
+  rownames(exported) <- rownames(frame)
+  if (is.null(rownames(exported))) {
+    rownames(exported) <- as.character(seq_len(nrow(frame)))
+  }
   write_frame(exported, path)
   write_sidecar(factor_levels, paste0(path, ".levels.json"))
 }

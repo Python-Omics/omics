@@ -127,6 +127,10 @@ def test_packaged_data_frames_match_r_exactly(expression, columns):
     """The exported data frames keep their values, codes and factor levels."""
     _, R = _r_runtime()
     frame = columns()
+    reference_names = [
+        str(value) for value in R(f"rownames({expression})")
+    ]
+    assert list(frame.index) == reference_names
     for column in frame.columns:
         reference = list(R(f"{expression}[['{column}']]"))
         values = frame[column]
@@ -204,6 +208,7 @@ def test_packaged_datasets_keep_their_shapes_and_names():
         "Dose.Group",
         "Time.Group",
     ]
+    assert list(liver.gene.index)[:2] == ["ID202", "ID203"]
 
     diverse = load_diverse_16S()
     assert diverse.data_TSS.shape == (162, 1674)
@@ -216,10 +221,12 @@ def test_packaged_datasets_keep_their_shapes_and_names():
         "Stool",
         "Subgingival_plaque",
     ]
+    assert list(diverse.indiv.index)[:2] == ["700015293", "700015227"]
 
     srbct = load_srbct()
     assert srbct.gene.shape == (63, 2308)
     assert list(srbct.class_.cat.categories) == ["EWS", "BL", "NB", "RMS"]
+    assert list(srbct.gene.index)[:2] == ["EWS.T1", "EWS.T2"]
 
 
 def test_packaged_missing_value_is_preserved():
