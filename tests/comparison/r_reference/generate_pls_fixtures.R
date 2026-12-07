@@ -332,7 +332,10 @@ fixture <- list(
         linnerud_data, linnerud_pls,
         prediction = prediction_fixture(linnerud_pls, new_lin)
       ),
-      spls = model_fixture(linnerud_data, linnerud_spls),
+      spls = model_fixture(
+        linnerud_data, linnerud_spls,
+        prediction = prediction_fixture(linnerud_spls, new_lin)
+      ),
       clr = list(
         X = m2list(X_clr),
         fit = model_fixture(
