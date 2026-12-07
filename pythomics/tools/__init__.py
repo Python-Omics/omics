@@ -6,7 +6,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-from .pca import NipalsPCA, impute_nipals, nipals
+from .pca import NipalsPCA, impute_nipals, nipals, pca
 from .tune_rcc import TuneRCCResult, tune, tune_rcc
 
 # define the functions exposed when importing the package
@@ -14,6 +14,7 @@ __all__ = [
     'NipalsPCA',
     'impute_nipals',
     'nipals',
+    'pca',
     'TuneRCCResult',
     'tune',
     'tune_rcc',
