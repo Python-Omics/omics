@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 from .mint_helpers import *
+from .rcc_utilities import explained_variance
 
 """
 basado en : internal_mint.block.R 
@@ -36,6 +37,10 @@ class InternalMintBlockResult:
     tol: float
     max_iter: int
     scale: bool
+    loadings_star: list | None = None
+    AVE: dict | None = None
+    mat_c: np.ndarray | None = None
+    prop_expl_var: list | None = None
 
 
 def _build_tau_matrix(tau, N, J):
@@ -74,8 +79,22 @@ def _build_tau_matrix(tau, N, J):
         return [list(tau_list)] * N
 
 
+def _column_correlations(X, Y):
+    """Return Pearson correlations between columns of X and columns of Y."""
+    X = np.asarray(X, dtype=float)
+    Y = np.asarray(Y, dtype=float)
+    Xc = X - X.mean(axis=0, keepdims=True)
+    Yc = Y - Y.mean(axis=0, keepdims=True)
+    denom = np.sqrt(np.sum(Xc ** 2, axis=0))[:, None] * np.sqrt(
+        np.sum(Yc ** 2, axis=0)
+    )[None, :]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (Xc.T @ Yc) / denom
+
+
 def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", scale=True, init="svd.single", tol=1e-6, 
-                        mode="canonical", max_iter=100, study=None, keepA=None, penalty=None, all_outputs=False, tau=None):
+                        mode="canonical", max_iter=100, study=None, keepA=None, penalty=None, all_outputs=False, tau=None,
+                        normalize_svd_sign=True):
     """
     **notas**
     - solo one.model=TRUE en R, para el modo multi modelo aun falta tune.mint 
@@ -107,6 +126,8 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
         - None (default): usa sparse_mint_block_iteration (param study)
         - cualquier otro valor: usa sparse_rgcca_iteration (RGCCA regularizado tipo ridge; el estudio solo afecta el centrado
           inicial, no la iteracion en si).
+    normalize_svd_sign: bool; True (default) applies pythomics' deterministic
+        SVD sign convention. Set to False to match mixOmics/R's LAPACK signs.
 
     Returns: InternalMintBlockResult
     """
@@ -157,9 +178,22 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
     crit_all = []
     iter_all = []
     tau_all = []
+    ave_inner_values = []
+
+    loadings_star = (
+        [np.full((pjs[k], N), np.nan) for k in range(J)] if all_outputs else None
+    )
+    P = [np.full((pjs[k], N), np.nan) for k in range(J)] if all_outputs else None
+    pdefl_current = None
+
+    mat_c = None
+    if all_outputs and J == 2 and len(levels) == 1:
+        mat_c = np.zeros((pjs[0], N))
 
     for comp in range(N):  # comp: 0-index
-        loadings_init = initialisation_by_svd(R, indY=indY, init=init)
+        loadings_init = initialisation_by_svd(
+            R, indY=indY, init=init, normalize_sign=normalize_svd_sign
+        )
         keepA_comp = keepA[comp] if keepA is not None else [None] * J
 
         if tau is None:
@@ -186,6 +220,12 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
         iter_all.append(result.iter)
         if tau is not None:
             tau_all.append(result.tau)
+        if all_outputs:
+            ave_inner_values.append(result.AVE_inner)
+
+        if mat_c is not None:
+            t_comp = result.variates_A[:, 0]
+            mat_c[:, comp] = (R[0].T @ t_comp) / (t_comp @ t_comp)
 
         # deflacion, si no es el ultimo componente
         if N != 1 and comp != N - 1:
@@ -194,6 +234,23 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
                 indY=indY, mode=mode, aa=result.loadings_A,
             )
             R = resdefl
+            pdefl_current = pdefl
+
+        if all_outputs:
+            if comp > 0 and pdefl_current is not None:
+                for k in range(J):
+                    P[k][:, comp - 1] = pdefl_current[k]
+
+            if comp == 0:
+                for k in range(J):
+                    loadings_star[k][:, comp] = result.loadings_A[k]
+            else:
+                for k in range(J):
+                    current_loading = result.loadings_A[k]
+                    loadings_star[k][:, comp] = current_loading - (
+                        loadings_star[k][:, :comp]
+                        @ (current_loading @ P[k][:, :comp])
+                    )
 
     # recortar cada bloque a su propio ncomp[k]
     for k in range(J):
@@ -203,6 +260,50 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
             for lvl in levels:
                 loadings_partial_A[k][lvl] = loadings_partial_A[k][lvl][:, :ncomp[k]]
                 variates_partial_A[k][lvl] = variates_partial_A[k][lvl][:, :ncomp[k]]
+        if loadings_star is not None:
+            loadings_star[k] = loadings_star[k][:, :ncomp[k]]
+
+    AVE = None
+    prop_expl_var = None
+    if all_outputs:
+        ave_x = []
+        for k in range(J):
+            corr = _column_correlations(A[k], variates_A[k])
+            ave_x.append(np.mean(corr ** 2, axis=0))
+
+        outer = np.full((N, J), np.nan)
+        for k in range(J):
+            outer[: len(ave_x[k]), k] = ave_x[k]
+        AVE_outer = np.sum(pjs * outer, axis=1) / np.sum(pjs)
+        AVE = {
+            "AVE_X": ave_x,
+            "AVE_outer": AVE_outer,
+            "AVE_inner": np.asarray(ave_inner_values, dtype=float),
+        }
+
+        prop_expl_var = []
+        for k in range(J):
+            if len(levels) == 1:
+                values = explained_variance(A[k], variates_A[k], ncomp[k])
+                prop_expl_var.append(np.asarray(values, dtype=float))
+            else:
+                A_split = study_split(A[k], study, levels=levels)
+                values = {
+                    lvl: np.asarray(
+                        explained_variance(
+                            A_split[lvl],
+                            variates_partial_A[k][lvl],
+                            ncomp[k],
+                        ),
+                        dtype=float,
+                    )
+                    for lvl in levels
+                }
+                values["all data"] = np.asarray(
+                    explained_variance(A[k], variates_A[k], ncomp[k]),
+                    dtype=float,
+                )
+                prop_expl_var.append(values)
 
     return InternalMintBlockResult(
         A=A,
@@ -222,6 +323,10 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
         tol=tol,
         max_iter=max_iter,
         scale=scale,
+        loadings_star=loadings_star,
+        AVE=AVE,
+        mat_c=mat_c,
+        prop_expl_var=prop_expl_var,
     )
 
 

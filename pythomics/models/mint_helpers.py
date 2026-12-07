@@ -424,7 +424,7 @@ def initsvd(X):
     return _svd_sign(v1)
 
 
-def initialisation_by_svd(R, indY=None, init="svd.single"):
+def initialisation_by_svd(R, indY=None, init="svd.single", normalize_sign=True):
     """
     Initializes loadings for each block using SVD.
 
@@ -442,6 +442,9 @@ def initialisation_by_svd(R, indY=None, init="svd.single"):
     R: list of np.ndarray; residual matrices for each block
     indY: int or None; index of Y block (0-based)
     init: {"svd", "svd.single"}; initialization mode
+    normalize_sign: bool; if True, use pythomics' deterministic sign
+        convention (first non-zero element positive). Set to False to keep
+        NumPy's LAPACK sign, which matches mixOmics' R output.
 
     Return:
     list of np.ndarray: initial loadings for each block (J vectors, length p)
@@ -458,9 +461,14 @@ def initialisation_by_svd(R, indY=None, init="svd.single"):
         for idx, x in enumerate(others):
             Mx = np.asarray(R[x], dtype=float).T @ np.asarray(R[indY], dtype=float)
             U, S, Vt = np.linalg.svd(Mx, full_matrices=False)
-            loadings_init[x] = _svd_sign(U[:, 0])
+            u = U[:, 0]
+            v = Vt[0, :]
+            if normalize_sign:
+                u = _svd_sign(u)
+                v = _svd_sign(v)
+            loadings_init[x] = u
             if first_v is None:
-                first_v = _svd_sign(Vt[0, :])
+                first_v = v
         loadings_init[indY] = first_v
 
     elif init == "svd.single":

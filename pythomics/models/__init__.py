@@ -11,6 +11,15 @@ from .rcc import RCCResult, rcc
 from .rcc_utilities import explained_variance
 from .mint import MINT
 from .mint_r_wrapper import MINTRWrapper
+from .pls import PLSResult, pls, plsda, spls, splsda
+from .pls_utilities import (
+    ClassIndicator,
+    NearZeroVarResult,
+    logratio_transfo,
+    map_classes,
+    near_zero_var,
+    unmap,
+)
 
 # define the functions exposed when importing the package
 __all__ = [
@@ -20,5 +29,16 @@ __all__ = [
     'explained_variance',
     'MINT',
     'MINTRWrapper',
+    'PLSResult',
+    'pls',
+    'spls',
+    'plsda',
+    'splsda',
+    'ClassIndicator',
+    'NearZeroVarResult',
+    'logratio_transfo',
+    'map_classes',
+    'near_zero_var',
+    'unmap',
 ]
 
