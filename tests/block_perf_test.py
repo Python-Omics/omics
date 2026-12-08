@@ -304,6 +304,16 @@ def test_an_invalid_validation_is_rejected(model):
         model.perf(validation="unknown")
 
 
+def test_a_regression_model_is_rejected(dataset):
+    """The assessment needs a discriminant model, as perf.diablo does."""
+    blocks, diet = dataset
+    regression = block_plsda(blocks, Y=diet, ncomp=2, design=1)
+    regression.classes = None
+
+    with pytest.raises(ValueError, match="discriminant"):
+        perf_block(regression, folds=3, nrepeat=1, seed=42)
+
+
 def test_an_invalid_distance_is_rejected(model):
     """The distances of the prediction are checked."""
     with pytest.raises(ValueError, match="distances"):

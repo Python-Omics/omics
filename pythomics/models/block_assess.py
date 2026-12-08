@@ -48,7 +48,8 @@ class BlockPerfResult:
         with the classes as rows and the components as columns.
     classes : dict
         The predicted class of every sample, one list per block, distance and
-        component, in the order of the folds.
+        component, in the order of the folds.  The first repetition is
+        reported.
     averaged_predict_error_rate : pandas.DataFrame
         The error rate of the averaged prediction, with one row per class and
         the overall error rate and the balanced error rate.
@@ -339,7 +340,9 @@ def perf_block(
     nrepeat : int, default=1
         The number of repetitions.
     dist : sequence of str, default=("all",)
-        The distances of the prediction.
+        The distances of the prediction.  The distances are computed in the
+        canonical order of mixOmics and named with the order of the argument,
+        as the internal routine of mixOmics does.
     seed : int, optional
         The seed of the generator of the folds.
     folds_list : sequence, optional
@@ -362,6 +365,10 @@ def perf_block(
         If any argument is invalid, with the mixOmics message.
     """
     validation = match_arg(validation, ("Mfold", "loo"), "validation")
+    if result.classes is None:
+        raise ValueError(
+            "'perf_block' requires a discriminant model, as 'perf.diablo' does."
+        )
     distances = _distances(dist)
     labels = _distance_labels(dist)
     blocks = list(result.X)
@@ -627,7 +634,7 @@ def perf_block(
     weighted_rates = _prediction_rates(truths_ordered, weighted, levels, components)
 
     # The predicted classes of every block and distance, in the order of the
-    # folds, as the matrices of mixOmics.
+    # folds, as the matrices of mixOmics.  The first repetition is reported.
     classes = {
         name: {
             distance: [
