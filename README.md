@@ -191,22 +191,27 @@ blocks = {
 }
 
 model = block_plsda(blocks, Y=dataset.diet, ncomp=2, design=1)
-assessment = model.perf(folds=4, nrepeat=2, seed=42)
+assessment = model.perf(folds=4, nrepeat=3, seed=42)
 print(assessment.error_rate["gene"])
+print(assessment.error_rate_sd["gene"])
+print(assessment.choice_ncomp["MajorityVote"])
 
 selection = tune_block_plsda(
     blocks, Y=dataset.diet, ncomp=2,
     test_keepX={"gene": [5, 10], "lipid": [3, 5]},
-    design=1, folds=4, nrepeat=2, seed=42,
+    design=1, folds=4, nrepeat=3, seed=42,
 )
 print(selection.choice_keep_x)
+print(selection.choice_ncomp)
 ```
 
 `perf_block` reproduce `mixOmics::perf.diablo` y `tune_block_plsda` y
 `tune_block_splsda` reproducen `mixOmics::tune.block.plsda`: las tasas de
-error por bloque, por distancia y por regla de voto, y la selección del
-número de variables de cada bloque. Ver
+error por bloque, por distancia y por regla de voto, la desviación de las
+tasas sobre las repeticiones, el número de componentes óptimo y la selecci��n
+del número de variables de cada bloque. Ver
 [docs/block.md](docs/block.md).
+
 
 ## Example datasets
 
