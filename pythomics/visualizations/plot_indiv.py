@@ -251,7 +251,7 @@ def plot_indiv(
     for axis, (panel, _) in zip(axes, panels):
         frame = coordinates[panel]
         points = frame.to_numpy()
-        if background is not None and panel == "X":
+        if background is not None and panel in ("X", "X-variate"):
             for level, polygon in background.polygons.items():
                 axis.fill(
                     polygon["x"].to_numpy(),
