@@ -202,6 +202,11 @@ def feature_names(model, block: str) -> list[str]:
     columns = names.get("colnames", {}) if isinstance(names, dict) else {}
     if isinstance(columns, dict) and block in columns:
         return [str(value) for value in columns[block]]
+    if isinstance(names, dict):
+        # The PCA stores the names of its variables directly under the block.
+        direct = names.get(block)
+        if isinstance(direct, (list, tuple, np.ndarray)):
+            return [str(value) for value in direct]
     if block == "X":
         values = getattr(model, "x_names", None)
         if values is not None:
@@ -223,6 +228,13 @@ def sample_classes(model) -> list[str]:
 
 def class_labels(model) -> list[str]:
     """Return the levels of the classes of a discriminant model."""
+    classes = getattr(model, "classes", None)
+    if isinstance(classes, pd.Categorical):
+        return [str(value) for value in classes.categories]
+    if isinstance(classes, pd.Series) and isinstance(
+        classes.dtype, pd.CategoricalDtype
+    ):
+        return [str(value) for value in classes.cat.categories]
     return sorted(set(sample_classes(model)))
 
 
@@ -230,14 +242,14 @@ def ind_matrix(model) -> np.ndarray | None:
     """Return the indicator matrix of the classes of a discriminant model.
 
     The matrix has one row per sample and one column per class, with a one
-    when the sample belongs to the class.  The classes are sorted, as the
-    levels of the factor of mixOmics.
+    when the sample belongs to the class.  The classes follow the levels of
+    the classes of the model, as the indicator matrix of mixOmics.
     """
     classes = getattr(model, "classes", None)
     if classes is None:
         return None
     values = np.asarray([str(value) for value in np.asarray(classes).ravel()], dtype=object)
-    levels = sorted(set(values.tolist()))
+    levels = class_labels(model)
     indicator = np.zeros((values.size, len(levels)), dtype=float)
     for index, level in enumerate(levels):
         indicator[:, index] = (values == level).astype(float)

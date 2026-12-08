@@ -40,8 +40,14 @@ def ellipse_coordinates(
     covariance = np.cov(coordinates, rowvar=False, ddof=1)
     scale = np.sqrt(np.diag(covariance))
     centre = coordinates.mean(axis=0)
-    denominator = scale[0] * scale[1]
-    correlation = covariance[0, 1] / denominator if denominator else np.nan
+    # ``ellipse.default`` divides the correlation by each scale only when the
+    # scale is positive, so a degenerate (zero variance) group collapses to its
+    # centre instead of producing missing coordinates.
+    correlation = covariance[0, 1]
+    if scale[0] > 0:
+        correlation = correlation / scale[0]
+    if scale[1] > 0:
+        correlation = correlation / scale[1]
     correlation = np.clip(correlation, -1.0, 1.0)
     angle = np.arccos(correlation)
     radius = np.sqrt(chi2.ppf(float(level), 2))

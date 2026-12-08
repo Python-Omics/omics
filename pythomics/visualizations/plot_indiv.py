@@ -60,14 +60,16 @@ def _panel_coordinates(
     """
     names = sample_names(model)
     if block == "XY":
-        x_values = (
-            block_variates(model, "X")[:, comp[0] - 1]
-            + block_variates(model, "Y")[:, comp[0] - 1]
-        ) / 2.0
-        y_values = (
-            block_variates(model, "X")[:, comp[1] - 1]
-            + block_variates(model, "Y")[:, comp[1] - 1]
-        ) / 2.0
+        x_variates = block_variates(model, "X")
+        if "Y" in block_names(model):
+            # The ``XY-variate`` panel averages the variates of the two blocks.
+            y_variates = block_variates(model, "Y")
+            x_values = (x_variates[:, comp[0] - 1] + y_variates[:, comp[0] - 1]) / 2.0
+            y_values = (x_variates[:, comp[1] - 1] + y_variates[:, comp[1] - 1]) / 2.0
+        else:
+            # The single-block models (PCA) always draw their variates.
+            x_values = x_variates[:, comp[0] - 1]
+            y_values = x_variates[:, comp[1] - 1]
     else:
         variates = block_variates(model, block)
         x_values = variates[:, comp[0] - 1]
@@ -82,11 +84,17 @@ def _group_labels(model, group) -> tuple[pd.Series, list[str]]:
     if group is None:
         labels = getattr(model, "classes", None)
         if labels is None:
-            return pd.Series(dtype=object), []
+            # mixOmics puts every sample in a single "No group" level when no
+            # group is given.
+            names = sample_names(model)
+            return (
+                pd.Series(["No group"] * len(names), index=names, dtype=object),
+                ["No group"],
+            )
         values = [str(value) for value in np.asarray(labels).ravel()]
         return (
             pd.Series(values, index=sample_names(model), dtype=object),
-            sorted(set(values)),
+            class_labels(model),
         )
     if isinstance(group, pd.Series):
         values = group.astype(str).to_numpy()
@@ -95,7 +103,10 @@ def _group_labels(model, group) -> tuple[pd.Series, list[str]]:
         values = np.asarray([str(value) for value in group], dtype=object)
         index = sample_names(model)
     labels = pd.Series(values, index=index, dtype=object)
-    levels = list(pd.unique(labels))
+    if isinstance(group, pd.Series) and isinstance(group.dtype, pd.CategoricalDtype):
+        levels = [str(value) for value in group.cat.categories]
+    else:
+        levels = list(pd.unique(labels))
     return labels, levels
 
 
@@ -196,6 +207,10 @@ def plot_indiv(
                     if int(mask.sum()) < 2:
                         continue
                     centroid_data.setdefault(panel, {})[level] = points[mask].mean(axis=0)
+                    if ellipse:
+                        ellipse_data.setdefault(panel, {})[level] = ellipse_coordinates(
+                            points[mask, 0], points[mask, 1], level=ellipse_level
+                        )
                 continue
             for index in range(indicator.shape[1]):
                 level = (

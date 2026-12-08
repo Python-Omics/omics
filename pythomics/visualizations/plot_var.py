@@ -17,11 +17,64 @@ from ._plot_common import (
     PlotResult,
     as_frame,
     block_data,
+    block_loadings,
     block_names,
     block_variates,
     feature_names,
     mixo_colors,
 )
+
+
+def _correlation_variates(
+    model, block: str, comp: tuple[int, int], blocks: tuple[str, ...]
+) -> np.ndarray:
+    """Return the variates that ``plotVar`` correlates a block with.
+
+    RCC correlates both blocks with the sum of the variates of the two blocks,
+    the canonical PLS models correlate the outcome with its own variates and
+    every other model correlates the block with the variates of ``X``.
+    """
+    columns = [int(comp[0]) - 1, int(comp[1]) - 1]
+    is_rcc = (
+        "Y" in blocks
+        and not getattr(model, "is_da", False)
+        and getattr(model, "mode", None) is None
+    )
+    if is_rcc:
+        values = (
+            block_variates(model, "X")[:, columns]
+            + block_variates(model, "Y")[:, columns]
+        )
+    elif block == "Y" and getattr(model, "mode", None) == "canonical":
+        values = block_variates(model, "Y")[:, columns]
+    else:
+        values = block_variates(model, "X")[:, columns]
+    return values
+
+
+def _selected_variables(
+    model, block: str, comp: tuple[int, int]
+) -> list[int] | None:
+    """Return the positions of the variables drawn by ``plotVar``.
+
+    The sparse models only draw the variables that they selected on one of the
+    drawn components, keeping the order of the block.  ``None`` is returned
+    when every variable of the block is drawn.
+    """
+    try:
+        loadings = np.asarray(block_loadings(model, block), dtype=float)
+    except ValueError:
+        return None
+    columns = [int(comp[0]) - 1, int(comp[1]) - 1]
+    mask = np.zeros(loadings.shape[0], dtype=bool)
+    for column in columns:
+        if 0 <= column < loadings.shape[1]:
+            mask |= np.abs(loadings[:, column]) > np.finfo(float).eps
+    if mask.all():
+        return None
+    if not mask.any():
+        return []
+    return list(np.flatnonzero(mask))
 
 
 def orthogonalise(variates: np.ndarray) -> np.ndarray:
@@ -73,14 +126,33 @@ def block_correlations(data: np.ndarray, variates: np.ndarray) -> np.ndarray:
     """
     values = np.asarray(data, dtype=float)
     scores = orthogonalise(variates)
-    centered = values - values.mean(axis=0)
-    scores = scores - scores.mean(axis=0)
-    numerator = centered.T @ scores
-    denominator = np.sqrt(
-        np.sum(centered ** 2, axis=0)[:, None] * np.sum(scores ** 2, axis=0)[None, :]
-    )
-    with np.errstate(invalid="ignore", divide="ignore"):
-        correlations = np.where(denominator > 0, numerator / denominator, np.nan)
+    if np.isfinite(values).all() and np.isfinite(scores).all():
+        centered = values - values.mean(axis=0)
+        scores = scores - scores.mean(axis=0)
+        numerator = centered.T @ scores
+        denominator = np.sqrt(
+            np.sum(centered ** 2, axis=0)[:, None]
+            * np.sum(scores ** 2, axis=0)[None, :]
+        )
+        with np.errstate(invalid="ignore", divide="ignore"):
+            correlations = np.where(denominator > 0, numerator / denominator, np.nan)
+        return correlations
+    # ``cor`` uses the pairwise complete observations, so the missing values of
+    # a variable only affect its own correlations.
+    correlations = np.full((values.shape[1], scores.shape[1]), np.nan)
+    usable_scores = np.isfinite(scores).all(axis=1)
+    for column in range(values.shape[1]):
+        keep = usable_scores & np.isfinite(values[:, column])
+        if int(np.sum(keep)) < 2:
+            continue
+        variable = values[keep, column]
+        variable = variable - variable.mean()
+        score = scores[keep]
+        score = score - score.mean(axis=0)
+        numerator = variable @ score
+        denominator = np.sqrt(np.sum(variable ** 2) * np.sum(score ** 2, axis=0))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            correlations[column] = np.where(denominator > 0, numerator / denominator, np.nan)
     return correlations
 
 
@@ -134,7 +206,9 @@ def plot_var(
 
     available = block_names(model)
     if blocks is None:
-        blocks = tuple(available)
+        # The outcome of a discriminant model is a factor, so mixOmics only
+        # draws the correlation circle of its predictors.
+        blocks = ("X",) if getattr(model, "is_da", False) else tuple(available)
     else:
         blocks = tuple(str(block) for block in blocks)
         unknown = [block for block in blocks if block not in available]
@@ -146,16 +220,23 @@ def plot_var(
     selected = {}
     for block in blocks:
         data = block_data(model, block)
-        # mixOmics correlates the variables of every block with the variates
-        # of the block "X", so the outcome block is drawn against the variates
-        # of the predictors.
-        variates = block_variates(model, "X")
-        values = block_correlations(data, variates)
         names = feature_names(model, block)
+        # The sparse models only draw the variables that they select on the
+        # drawn components; the variables keep the order of the block, as
+        # ``plotVar`` does.
+        keep = _selected_variables(model, block, comp)
+        if keep is not None:
+            data = data[:, keep]
+            names = [names[index] for index in keep]
+        # mixOmics correlates the variables with the drawn variates, using the
+        # sum of both blocks for RCC and the variates of the outcome for the
+        # canonical models.
+        variates = _correlation_variates(model, block, comp, tuple(available))
+        values = block_correlations(data, variates)
         frame = as_frame(
             values,
             index=names,
-            columns=[f"comp{index + 1}" for index in range(values.shape[1])],
+            columns=[f"comp{comp[0]}", f"comp{comp[1]}"],
         )
         if cutoff:
             keep = (
@@ -184,8 +265,8 @@ def plot_var(
 
     for index, (axis, block) in enumerate(zip(axes, blocks)):
         frame = correlations[block]
-        x_values = frame.iloc[:, comp[0] - 1].to_numpy()
-        y_values = frame.iloc[:, comp[1] - 1].to_numpy()
+        x_values = frame.iloc[:, 0].to_numpy()
+        y_values = frame.iloc[:, 1].to_numpy()
         axis.scatter(x_values, y_values, color=palette[index], s=30)
         if var_names:
             for position, name in enumerate(frame.index):
@@ -212,6 +293,10 @@ def plot_var(
         data={
             "correlations": correlations,
             "selected": selected,
+            "colors": {
+                block: [palette[index]] * len(correlations[block])
+                for index, block in enumerate(blocks)
+            },
             "rad_in": float(rad_in),
             "cutoff": float(cutoff),
         },
