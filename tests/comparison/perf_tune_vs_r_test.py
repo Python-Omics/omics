@@ -257,6 +257,44 @@ def test_tune_pls_matches_mixomics(linnerud, folds):
 
 
 @pytest.mark.r_oracle
+def test_perf_plsda_with_missing_values_matches_mixomics(nutrimouse):
+    """The discriminant models with missing values match the ones of mixOmics."""
+    ro, R = _r_runtime()
+    X, y = nutrimouse
+    _assign_frame(ro, R, "X", X)
+    R.assign("y", ro.StrVector([str(value) for value in y]))
+    _run(
+        R,
+        [
+            "y <- factor(y)",
+            "X[1, 1] <- NA",
+            "X[6, 4] <- NA",
+        ],
+    )
+    _install_fold_trace(R)
+    _run(
+        R,
+        [
+            "fit_perf <- perf(plsda(X, y, ncomp = 2),",
+            "  validation = 'Mfold', folds = 4, dist = 'all', seed = 42)",
+        ],
+    )
+    captured = _captured_folds(R, 2)
+    _remove_fold_trace(R)
+
+    values = X.copy()
+    values.iloc[0, 0] = np.nan
+    values.iloc[5, 3] = np.nan
+    outcome = perf_plsda(
+        plsda(values, y, ncomp=2), folds_list=captured[0], dist="all"
+    )
+
+    expected = np.asarray(R("as.matrix(fit_perf$error.rate$overall)"), dtype=float)
+    np.testing.assert_allclose(
+        outcome.error_rate.to_numpy(), expected, atol=ATOL, rtol=0
+    )
+
+@pytest.mark.r_oracle
 def test_tune_plsda_matches_mixomics(nutrimouse, folds):
     """The tuning of a discriminant model matches the one of mixOmics."""
     ro, R = _r_runtime()
