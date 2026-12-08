@@ -534,7 +534,7 @@ folds, and they are stored with 0-based indices, the convention of
 `tune_block_plsda` receives the captured initialisations: one entry per
 component, fold and repetition.
 
-### The cause of the difference in the error rates
+### The error rates of the assessment
 
 The script `tests/comparison/analyse_block_cv.py` (with its counterpart
 `tests/comparison/r_reference/analyse_block_cv.R`) compares one fold of the
