@@ -792,6 +792,28 @@ the folds of mixOmics are not well conditioned with the number of variables
 of the example of DIABLO, and the prediction of the folds fails with a
 singular matrix.
 
+### The differences that the previous version of the port had
+
+The error rate of a candidate is computed over all the samples, as
+`MCVfold.block.splsda()` does, and not as the mean of the error rates of the
+folds; the predictions of the folds are put back in their place before the
+error rate is computed.
+
+The candidates of every block are sorted before the grid is built, as the
+internal routine of mixOmics does with `lapply(c(test.keepX, Y = test.keepY),
+sort)`, and the grid follows the `expand.grid` of R, where the first block
+varies the fastest. The candidates of the example of DIABLO are not sorted in
+the argument, and the order of the candidates decides which one is selected
+when several of them have the same error rate.
+
+The samples without a consensus of the blocks are missing values and not the
+string `"None"`: the error rate of every class counts them as errors, as the
+table of R does.
+
+The number of components that is selected follows the one-sided t-test of
+mixOmics, `t.test.process`, and it needs more than two repetitions and more
+than one component; the test is shared with the assessment of the PLS family.
+
 ### Sign differences
 
 The sign of the components of the block models is arbitrary: it follows the
