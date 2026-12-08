@@ -90,14 +90,18 @@ safe_capture <- function(expression) {
   )
 }
 
-capture_indiv <- function(object, group = NULL, rep.space = "multi") {
+capture_indiv <- function(object, group = NULL, rep.space = NULL) {
   ## The group is only passed when it is given: mixOmics checks whether the
-  ## argument is missing.
+  ## argument is missing.  The representation space is only passed when it is
+  ## given, so that the default of mixOmics is used.
   arguments <- list(
-    object, rep.space = rep.space,
+    object,
     ellipse = TRUE, centroid = TRUE, star = TRUE,
     legend = TRUE, plot = FALSE
   )
+  if (!is.null(rep.space)) {
+    arguments$rep.space <- rep.space
+  }
   if (!is.null(group)) {
     arguments$group <- group
   }
@@ -491,7 +495,7 @@ capture_tune_spls <- function(X, Y, keep_x = c(10, 20, 30),
 
 
 capture_model <- function(object, group = NULL,
-                          parts = c("indiv", "indiv_xy", "var",
+                          parts = c("indiv", "indiv_multi", "indiv_xy", "var",
                                     "loadings", "loadings_contrib",
                                     "loadings_min", "selectvar",
                                     "selectvar2")) {
@@ -499,6 +503,12 @@ capture_model <- function(object, group = NULL,
   if ("indiv" %in% parts) {
     result$indiv <- tryCatch(
       capture_indiv(object, group = group),
+      error = function(e) list(error = as.character(conditionMessage(e)))
+    )
+  }
+  if ("indiv_multi" %in% parts) {
+    result$indiv_multi <- tryCatch(
+      capture_indiv(object, group = group, rep.space = "multi"),
       error = function(e) list(error = as.character(conditionMessage(e)))
     )
   }

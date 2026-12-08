@@ -116,6 +116,23 @@ def test_plot_indiv_matches_live_r(dataset, live_fixtures):
 
 
 @pytest.mark.parametrize("dataset", DATASETS)
+def test_plot_indiv_multi_matches_live_r(dataset, live_fixtures):
+    """The sample plot with one panel per block matches the live objects."""
+    fixture = live_fixtures[dataset]
+    for key, (model, group) in build_models(dataset).items():
+        outcome = plot_indiv(
+            model,
+            group=group,
+            comp=(1, 2),
+            rep_space="multi",
+            ellipse=True,
+            centroid=True,
+            star=True,
+        )
+        check_indiv(outcome, fixture[key]["indiv_multi"], f"{dataset} {key}")
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
 def test_plot_indiv_xy_matches_live_r(dataset, live_fixtures):
     """The XY-variate sample plot of every model matches the live objects."""
     fixture = live_fixtures[dataset]

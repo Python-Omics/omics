@@ -100,6 +100,23 @@ def test_plot_indiv_matches_r_fixture(dataset, request):
 
 
 @pytest.mark.parametrize("dataset", DATASETS)
+def test_plot_indiv_multi_matches_r_fixture(dataset, request):
+    """The sample plot with one panel per block matches mixOmics."""
+    fixture, models = request.getfixturevalue(dataset)
+    for key, (model, group) in models.items():
+        outcome = plot_indiv(
+            model,
+            group=group,
+            comp=(1, 2),
+            rep_space="multi",
+            ellipse=True,
+            centroid=True,
+            star=True,
+        )
+        check_indiv(outcome, fixture[key]["indiv_multi"], f"{dataset} {key}")
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
 def test_plot_indiv_xy_matches_r_fixture(dataset, request):
     """The XY-variate sample plot of every model matches mixOmics."""
     fixture, models = request.getfixturevalue(dataset)

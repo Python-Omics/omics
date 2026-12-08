@@ -114,7 +114,7 @@ def plot_indiv(
     model,
     group=None,
     comp: tuple[int, int] = (1, 2),
-    rep_space: str = "multi",
+    rep_space: str | None = None,
     ind_names: bool = False,
     ellipse: bool = False,
     ellipse_level: float = 0.95,
@@ -142,10 +142,12 @@ def plot_indiv(
         used when it is not given.
     comp : tuple of int, default=(1, 2)
         The components drawn on the x and the y axis.
-    rep_space : {"multi", "X-variate", "Y-variate", "XY-variate"}, default="multi"
+    rep_space : str, optional
         The space of the representation. "multi" draws one panel per block,
         "X-variate" and "Y-variate" draw the variates of one block and
         "XY-variate" draws the variates of the two blocks on the same panel.
+        The default is the one of mixOmics: "X-variate" for a discriminant
+        model and "multi" for the other ones.
     ind_names : bool, default=False
         Whether the names of the samples are drawn.
     ellipse : bool, default=False
@@ -188,6 +190,10 @@ def plot_indiv(
     import matplotlib.pyplot as plt
 
     comp = (int(comp[0]), int(comp[1]))
+    if rep_space is None:
+        # The default of mixOmics draws the predictors of a discriminant model
+        # and every block of the other models.
+        rep_space = "X-variate" if getattr(model, "is_da", False) else "multi"
     labels, levels = _group_labels(model, group)
     palette = mixo_colors(max(len(levels), 1), colors)
     color_of = {level: palette[index] for index, level in enumerate(levels)}

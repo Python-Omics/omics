@@ -152,7 +152,7 @@ plot_indiv(
     model,
     group=None,
     comp=(1, 2),
-    rep_space="multi",
+    rep_space=None,
     ind_names=False,
     ellipse=False,
     ellipse_level=0.95,
@@ -178,7 +178,8 @@ Draws the samples of a model, as `mixOmics::plotIndiv` does.
 - `rep_space`: `"multi"` draws one panel per block, `"X-variate"` and
   `"Y-variate"` draw the variates of one block and `"XY-variate"` draws the
   average of the variates of the two blocks on a single panel. The panels are
-  named `"X"`, `"Y"` and `"XY-variate"`.
+  named `"X"`, `"Y"` and `"XY-variate"`. The default is the one of mixOmics:
+  `"X-variate"` for a discriminant model and `"multi"` for the other ones.
 - `ellipse`: draws the confidence ellipse of every group with the formula of
   R `coord.ellipse`. The groups with fewer than two samples are skipped, and a
   degenerate covariance gives the collapsed ellipse of R.
@@ -405,6 +406,11 @@ The data of the plot are the keys `"M"` (the similarity matrix), `"nodes"`,
 `"edges"` (with the weight and the colour of every edge), `"cutoff"` and
 `"breaks"`.
 
+The older `plot_network` of the package, which draws a relevance network for
+the models with a scikit-learn-like interface, is deprecated: it raises a
+`DeprecationWarning` that points to `network`, which reproduces
+`mixOmics::network`.
+
 ### `plot_arrow`
 
 ```python
@@ -519,10 +525,6 @@ and `plot_arrow` draw the canonical models.
 - **Rendering.** The figures are drawn with `matplotlib`, so the axes, the
   legends, the titles and the annotations are not identical to the `ggplot2`
   figures of R; the data that were drawn are identical.
-- **Default representation space.** `plot_indiv` draws the `"multi"` space by
-  default, that is, one panel per block. `mixOmics::plotIndiv` draws the
-  `"X-variate"` space by default for a discriminant model; use
-  `rep_space="X-variate"` to obtain the same figure.
 - **Names of the loadings.** The plain loading plot of mixOmics names the
   variables of the regression models with their position (`"1"`, `"2"`, …);
   `plot_loadings` returns their names, and the values that are drawn are the
