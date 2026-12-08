@@ -9,8 +9,12 @@
 from ._ellipse import ellipse_coordinates
 from ._plot_common import PlotResult, mixo_colors
 from .background import BackgroundPredict, background_predict
+from .network import network
+from .plot_arrow import plot_arrow
 from .plot_indiv import plot_indiv
 from .plot_loadings import plot_loadings
+from .plot_perf import plot_perf
+from .plot_tune import plot_tune
 from .plot_var import plot_var
 from .circos import plot_circos
 from .cim import plot_cim
@@ -28,9 +32,13 @@ __all__ = [
     'background_predict',
     'ellipse_coordinates',
     'mixo_colors',
+    'network',
+    'plot_arrow',
     'plot_indiv',
     'plot_var',
     'plot_loadings',
+    'plot_perf',
+    'plot_tune',
     'plot_circos',
     'plot_cim',
     'plot_volcano',
