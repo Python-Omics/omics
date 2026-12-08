@@ -618,6 +618,24 @@ class PCAResult:
         """Print and return the mixOmics-style report of the result."""
         return print_pca(self)
 
+    def plot_indiv(self, *args, **kwargs):
+        """Draw the sample plot of the model, as ``plotIndiv`` does."""
+        from pythomics.visualizations.plot_indiv import plot_indiv
+
+        return plot_indiv(self, *args, **kwargs)
+
+    def plot_var(self, *args, **kwargs):
+        """Draw the variable plot of the model, as ``plotVar`` does."""
+        from pythomics.visualizations.plot_var import plot_var
+
+        return plot_var(self, *args, **kwargs)
+
+    def plot_loadings(self, *args, **kwargs):
+        """Draw the loading plot of the model, as ``plotLoadings`` does."""
+        from pythomics.visualizations.plot_loadings import plot_loadings
+
+        return plot_loadings(self, *args, **kwargs)
+
     def select_var(self, comp: int = 1, block: str | None = None) -> dict:
         """Return the variables selected on ``comp``.
 

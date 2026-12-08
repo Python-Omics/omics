@@ -6,6 +6,10 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
+from ._plot_common import PlotResult
+from .plot_indiv import plot_indiv
+from .plot_loadings import plot_loadings
+from .plot_var import plot_var
 from .circos import plot_circos
 from .cim import plot_cim
 from .volcano import plot_volcano
@@ -17,6 +21,10 @@ from .image_tune_rcc import image_tune_rcc, plot_tune_rcc
 
 # define the functions exposed when importing the package
 __all__ = [
+    'PlotResult',
+    'plot_indiv',
+    'plot_var',
+    'plot_loadings',
     'plot_circos',
     'plot_cim',
     'plot_volcano',

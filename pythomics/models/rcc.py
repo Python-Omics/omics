@@ -102,6 +102,49 @@ class RCCResult:
             "Y": self.y_names,
         }
 
+    def select_var(self, comp: int = 1, block=None):
+        """Return the non-zero loadings of ``comp`` ordered by absolute value.
+
+        The implementation follows the workaround of ``selectVar.rcc`` of
+        mixOmics, which delegates to the method of the PLS models, because
+        mixOmics 6.39.0 does not register a method for the canonical
+        correlation models.
+        """
+        import pandas as pd
+
+        comp = int(comp)
+        if comp < 1 or comp > int(self.ncomp):
+            raise ValueError(
+                "'comp' is greater than the number of components in the fitted model"
+            )
+        if block is None:
+            blocks = ["X", "Y"]
+        else:
+            blocks = [str(block)]
+            unknown = [name for name in blocks if name not in ("X", "Y")]
+            if unknown:
+                raise ValueError(
+                    "No entry of 'block'  match object$names$blocks"
+                )
+        output = {}
+        for name in blocks:
+            loadings = np.asarray(self.loadings[name], dtype=float)[:, comp - 1]
+            variable_names = self.names["colnames"][name]
+            keep = np.abs(loadings) > np.finfo(float).eps
+            order = np.argsort(-np.abs(loadings[keep]), kind="stable")
+            selected = np.asarray(variable_names)[keep][order]
+            values = loadings[keep][order]
+            output[name] = {
+                "name": selected,
+                "value": pd.DataFrame({"value.var": values}, index=selected),
+            }
+        output["comp"] = comp
+        return output
+
+    def selectVar(self, comp: int = 1, block=None):
+        """Alias of :meth:`select_var`."""
+        return self.select_var(comp=comp, block=block)
+
     def __str__(self) -> str:
         """Return R `print.rcc` text without side effects."""
         return format_rcc(self)
