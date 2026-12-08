@@ -176,6 +176,38 @@ def compare() -> pd.DataFrame:
     add("nutrimouse/perf_splsda", "error_rate", _maximum(case["error_rate"]["overall"], outcome.error_rate.to_numpy()))
     add("nutrimouse/perf_splsda", "choice_ncomp", _maximum(case["choice_ncomp"], outcome.choice_ncomp.to_numpy()))
 
+    case = fixture["perf_plsda_nan"]
+    X_nan = nutrimouse.lipid.copy()
+    for row, column in zip(case["missing"]["row"], case["missing"]["column"]):
+        X_nan.iloc[row - 1, column - 1] = np.nan
+    outcome = perf_plsda(
+        plsda(X_nan, nutrimouse.diet.astype(str), ncomp=2),
+        folds_list=_fold_sets(case["folds"]),
+        dist="all",
+        nrepeat=3,
+    )
+    add(
+        "nutrimouse/perf_plsda_nan",
+        "error_rate",
+        _maximum(case["error_rate"]["overall"], outcome.error_rate.to_numpy()),
+    )
+
+    case = fixture["perf_splsda_nan"]
+    X_nan = nutrimouse.lipid.copy()
+    for row, column in zip(case["missing"]["row"], case["missing"]["column"]):
+        X_nan.iloc[row - 1, column - 1] = np.nan
+    outcome = perf_plsda(
+        splsda(X_nan, nutrimouse.diet.astype(str), ncomp=2, keep_x=[10, 5]),
+        folds_list=_fold_sets(case["folds"]),
+        dist="all",
+        nrepeat=3,
+    )
+    add(
+        "nutrimouse/perf_splsda_nan",
+        "error_rate",
+        _maximum(case["error_rate"]["overall"], outcome.error_rate.to_numpy()),
+    )
+
     case = fixture["tune_splsda"]
     folds = [[_folds(entry) for entry in component] for component in case["folds"]]
     outcome = tune_splsda(
