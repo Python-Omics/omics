@@ -273,7 +273,9 @@ Assesses the cross-validated performance of a block model, as
 - `dist`: the distances of the prediction, `"max.dist"`,
   `"centroids.dist"` and `"mahalanobis.dist"`.
 - `folds_list`: the explicit folds of every repetition, as a list of index
-  arrays with 0-based indices; it makes the comparison against R exact.
+  arrays with 0-based indices; it makes the comparison against R exact. As in
+  mixOmics, the explicit folds make the repetition useless: `nrepeat` is set
+  to one.
 - `initialisations`: the initialisation of the loadings of every component,
   repetition and fold, as the ones that mixOmics uses.
 
@@ -282,6 +284,20 @@ error rate of every class, the error rate of the averaged and of the weighted
 prediction, the error rate of the majority and of the weighted vote, the
 weights of every fold, the stability of the variables of every block and the
 convergence criterion of every fold.
+
+| Attribute | Description |
+| --- | --- |
+| `error_rate` | The error rate of every block, one data frame per block with the components as rows and the distances as columns. |
+| `error_rate_sd` | The deviation of the error rate of every repetition. |
+| `error_rate_per_class` | The error rate of every class, one data frame per block and distance with the classes as rows and the components as columns. |
+| `classes` | The predicted class of every sample, one list per block, distance and component, in the order of the folds. |
+| `averaged_predict_error_rate` | The error rate of the averaged prediction, with one row per class, the overall error rate and the balanced error rate. |
+| `weighted_predict_error_rate` | The error rate of the weighted prediction. |
+| `majority_vote_error_rate` | The error rate of the majority vote, one data frame per distance. |
+| `weighted_vote_error_rate` | The error rate of the weighted vote, one data frame per distance. |
+| `weights` | The weights of the blocks of every fold, with the name of the block, the fold and the repetition. |
+| `features` | The variables that are selected in every fold, one list per block and component. |
+| `crit` | The convergence criterion of every fold. |
 
 The method `result.perf(...)` builds the same assessment with the model.
 
@@ -374,8 +390,15 @@ It is built as in R:
 | `predict` | `class`, `MajorityVote`, `WeightedVote` | `predict()` | Exact | Fixture and live R tests |
 | `perf_block` | `weights` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `features` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
-| `perf_block` | `error.rate`, `error.rate.per.class` | `perf.diablo()` | Different: the internal routine of mixOmics regroups the predicted classes with an index swap | See the verification |
+| `perf_block` | `error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `error.rate.per.class` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `MajorityVote.error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `WeightedVote.error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `AveragedPredict.error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `WeightedPredict.error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `class` | `perf.diablo()` | Exact | Fixture and live R tests |
 | `tune_block_plsda` | `error.rate`, `choice.keepX` | `tune.block.plsda()` | Implemented, the comparison with R is pending | Unit tests |
+
 
 ### Intentional differences
 
@@ -404,6 +427,14 @@ It is built as in R:
 - **The scheme and the initialisation.** The block models of mixOmics always
   use the scheme `"horst"` and the initialisation `"svd.single"`; the Python
   models do the same.
+- **The names of the distances.** The internal routine of mixOmics computes the
+  distances in the canonical order (`"max.dist"`, `"centroids.dist"`,
+  `"mahalanobis.dist"`) and names them with the order of the argument of
+  `perf.diablo`. The names of a non canonical order therefore do not match the
+  distances they name: with `dist = c("mahalanobis.dist", "max.dist")`, the
+  column named `"mahalanobis.dist"` holds the error rate of `"max.dist"`. The
+  Python implementation reproduces this behaviour, because the parity with
+  mixOmics is the goal of the port.
 
 ---
 
@@ -424,11 +455,16 @@ The reference values come from mixOmics 6.39.0 (commit
 ```bash
 pytest tests/comparison/block_vs_r_fixture_test.py -q
 pytest tests/comparison/block_vs_r_test.py -q -m r_oracle
+pytest tests/comparison/block_perf_tune_vs_r_fixture_test.py -q
+pytest tests/comparison/block_perf_tune_vs_r_test.py -q -m r_oracle
 ```
 
 The fixtures are produced by
 `tests/comparison/r_reference/generate_block_fixtures.R`, one file per
-dataset, and the folds and the initialisation are captured with traces.
+dataset, and the folds and the initialisation are captured with traces. The
+fixtures of the assessment are produced by
+`tests/comparison/r_reference/generate_block_perf_tune_fixtures.R`, one file
+per dataset.
 
 ### Maximum difference per dataset, model and output
 
@@ -458,6 +494,15 @@ The Python implementation of `perf.diablo` and of `tune.block.plsda` follows
 the structure of R: the folds are stratified by class, every fold fits a block
 PLS-DA model on the training rows, and the error rates of the predictions and
 of the votes are computed.
+
+The error rates follow the formula of `perf.diablo()`:
+
+- the error rate of a block is the number of misclassified samples divided by
+  the number of samples;
+- the error rate of a class is the number of misclassified samples of the
+  class divided by the number of samples of the class;
+- a sample without a consensus of the blocks, and a prediction that is not one
+  of the classes of the outcome, count as errors.
 
 ### How the folds and the initialisations are captured
 
@@ -498,16 +543,36 @@ cross-validation with mixOmics, step by step:
 - the variates, the loadings and the weights of the model of the fold agree
   with mixOmics up to `2.4e-15`;
 - the predicted classes of the three distances agree exactly;
-- the error rate that `perf.diablo()` returns does **not** agree with the
-  error rate of those classes.
+- the error rates of the blocks, of the classes, of the votes and of the
+  predictions agree exactly.
 
-The cause is in the internal routine of mixOmics: the predicted classes of
-the folds are regrouped with an index swap, `Y.predict[[x]][[z]][[y]]`, which
-mixes the index of the folds with the index of the distances, so the error
-rate that `perf.diablo()` returns is not the error rate of the classes of the
-distance it is labelled with. The Python implementation computes the error
-rate of the classes of every distance, which is the intended behaviour, and
-the difference is documented instead of being reproduced.
+The error rates of `perf.diablo()` are consistent with the predicted classes
+that it returns: the formula
+
+```r
+1 - sum(diag(table(factor(z, levels = levels(Y)), Y[unlist(folds)]))) / length(Y)
+```
+
+recomputed from `result$class` gives the values of `result$error.rate` and of
+`result$error.rate.per.class`. The internal routine of mixOmics regroups the
+predicted classes of the folds twice, and both regroupings are correct: the
+first one builds the list `[block][fold][distance]` and the second one
+transposes the folds and the distances, so the result is
+`[block][distance][fold]`. The rows of the merged matrix are the samples in
+the order of `unlist(folds)`, which is the order of the truth that the error
+rates use.
+
+The differences that the previous version of the port had were therefore in
+the Python implementation, and not in mixOmics:
+
+- the error rate of a class divided the number of misclassified samples by
+  the average size of the classes instead of the size of the class;
+- the votes, the averaged prediction and the weighted prediction were
+  compared with the truth of the folds, while mixOmics puts the samples of
+  the folds back in their place before it computes the error rates;
+- a sample without a consensus of the blocks was not counted as an error;
+- the names of the blocks were lost in the weights of the folds, which made
+  the comparison of the two datasets of `breast.TCGA` fail.
 
 The unit tests of `tests/block_perf_test.py` and `tests/block_tune_test.py`
 check the parts that do not depend on R: the error rate of a prediction, of a
@@ -516,21 +581,41 @@ reproducibility with a seed and the validation of the arguments.
 
 ### Maximum difference of the assessment
 
-The assessment of the `nutrimouse` blocks is compared with the one of
-mixOmics, with the same folds and the same initialisations:
+The assessment of the blocks of `nutrimouse` and of `breast.TCGA` is compared
+with the one of mixOmics, with the same folds and the same initialisations. The
+executed notebook
+[`block_perf_tune_r_vs_python.ipynb`](../tests/comparison/block_perf_tune_r_vs_python.ipynb)
+reports the maximum absolute difference of every dataset and of every output:
 
-| Output | Maximum difference |
-| --- | --- |
-| `weights` of the folds | 2.2e-16 |
-| `features` (the stability of the variables) | 0 (exact) |
-| `error.rate` of the distances | Different: the index swap of mixOmics |
+| Dataset | Output | Maximum difference |
+| --- | --- | --- |
+| `nutrimouse` | `weights` of the folds | 4.4e-16 |
+| `nutrimouse` | `error.rate` of the blocks | 5.6e-17 |
+| `nutrimouse` | `error.rate.per.class` | 0 (exact) |
+| `nutrimouse` | `MajorityVote.error.rate` | 0 (exact) |
+| `nutrimouse` | `WeightedVote.error.rate` | 0 (exact) |
+| `nutrimouse` | `AveragedPredict.error.rate` | 0 (exact) |
+| `nutrimouse` | `WeightedPredict.error.rate` | 0 (exact) |
+| `nutrimouse` | `class` (the predicted classes) | 0 (exact) |
+| `breast.TCGA` | `weights` of the folds | 1.7e-15 |
+| `breast.TCGA` | `error.rate` of the blocks | 5.6e-17 |
+| `breast.TCGA` | `error.rate.per.class` | 5.6e-17 |
+| `breast.TCGA` | `MajorityVote.error.rate` | 2.8e-17 |
+| `breast.TCGA` | `WeightedVote.error.rate` | 2.8e-17 |
+| `breast.TCGA` | `AveragedPredict.error.rate` | 0 (exact) |
+| `breast.TCGA` | `WeightedPredict.error.rate` | 0 (exact) |
+| `breast.TCGA` | `class` (the predicted classes) | 0 (exact) |
+
+The stability of the variables of the blocks is exact as well: the same
+variables are selected in the same folds.
 
 ### Sign differences
 
 The sign of the components of the block models is arbitrary: it follows the
 sign of the initialisation, which is randomised in mixOmics. The comparison
 aligns the sign of every column before it compares the values, and the
-aligned values agree up to `1e-14`.
+aligned values agree up to `1e-14`. The error rates do not depend on the
+sign: the comparison of the assessment does not need any alignment.
 
 ---
 
@@ -538,24 +623,23 @@ aligned values agree up to `1e-14`.
 
 The following features of mixOmics are not implemented yet:
 
-- the comparison against R of the error rates of `perf.diablo()`, because the
-  internal routine of mixOmics regroups the predicted classes with an index
-  swap (see the verification);
-- the comparison against R of the assessment of the blocks of `breast.TCGA`,
-  whose models of the folds do not match the ones of mixOmics yet;
 - the comparison against R of the model selection (`tune.block.plsda`);
 - the exploration of several candidates of `keepX` for one block, that is the
   multi-model mode of the engine of mixOmics;
-- `wrapper.rgcca` and `wrapper.sgcca`, which share the engine but have their
-  own arguments;
-- the figures of the block models, which are the subject of the next session;
-- the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
-  the sample, variable and loading plots of the blocks), which are the
-  subject of the session after that;
 - the multi-model exploration of the sparse models, that is, the combinations
   of several values of `keepX` for one block;
-- `wrapper.rgcca` and `wrapper.sgcca`, which share the engine of the block
-  models but have their own arguments; they are out of scope.
+- `wrapper.rgcca` and `wrapper.sgccca`, which share the engine of the block
+  models but have their own arguments; they are out of scope;
+- the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
+  the sample, variable and loading plots of the blocks), which are the
+  subject of the session after that.
+
+The repetition of the cross-validation cannot be compared with mixOmics
+exactly: `perf.diablo()` draws the folds with the generator of R when it
+receives a number of folds, and the generator of `pythomics` uses its own; the
+explicit folds of mixOmics force `nrepeat` to one. The repetition is
+therefore verified by its structure only.
+
 
 ---
 
@@ -579,5 +663,11 @@ The following features of mixOmics are not implemented yet:
 2. mixOmics source: `R/block.pls.R`, `R/block.spls.R`, `R/block.plsda.R`,
    `R/block.splsda.R`, `R/internal_mint.block.R`,
    `R/internal_mint.block_helpers.R` and `R/sparse.mint.block_iteration.R`.
-3. A. Singh et al., *DIABLO: an integrative approach for identifying
+3. mixOmics source: `R/perf.diablo.R`, `R/internal_predict.DA.R` and
+   `R/predict.R` for the assessment and for the prediction of the blocks.
+4. The scripts of the comparison: `tests/comparison/analyse_block_cv.py`,
+   `tests/comparison/analyse_block_cv.R`,
+   `tests/comparison/block_perf_tune_r_vs_python.py` and
+   `tests/comparison/block_perf_tune_r_vs_python.ipynb`.
+5. A. Singh et al., *DIABLO: an integrative approach for identifying
    key molecular drivers from multi-omics assays*, Bioinformatics (2019).
