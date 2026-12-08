@@ -649,11 +649,17 @@ def block_pls(
         )
     response_index = _resolve_ind_y(blocks, indY)
     values = dict(blocks)
+    frames = dict(frames)
     if Y is not None:
         response = np.asarray(Y, dtype=float)
         if response.ndim != 2:
             raise ValueError("'Y' must be a numeric matrix")
         values["Y"] = response
+        frames["Y"] = pd.DataFrame(
+            response,
+            index=samples[names[0]],
+            columns=[f"Y{index + 1}" for index in range(response.shape[1])],
+        )
         features["Y"] = [f"Y{index + 1}" for index in range(response.shape[1])]
         response_index = len(names)
     elif response_index is None:
@@ -786,11 +792,17 @@ def block_spls(
         )
     response_index = _resolve_ind_y(blocks, indY)
     values = dict(blocks)
+    frames = dict(frames)
     if Y is not None:
         response = np.asarray(Y, dtype=float)
         if response.ndim != 2:
             raise ValueError("'Y' must be a numeric matrix")
         values["Y"] = response
+        frames["Y"] = pd.DataFrame(
+            response,
+            index=samples[names[0]],
+            columns=[f"Y{index + 1}" for index in range(response.shape[1])],
+        )
         features["Y"] = [f"Y{index + 1}" for index in range(response.shape[1])]
         response_index = len(names)
     elif response_index is None:
