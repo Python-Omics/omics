@@ -229,23 +229,38 @@ def perf_block(
     validation = match_arg(validation, ("Mfold", "loo"), "validation")
     distances = _distances(dist)
     blocks = list(result.X)
-    classes = np.asarray(result.classes.astype(str), dtype=object)
+    # The classes keep their levels: the indicator matrix of a fold has one
+    # column per class of the model, as in mixOmics.
+    classes = result.classes
     n_samples = classes.size
     if validation == "loo":
         nrepeat = 1
         fold_sets = [[np.asarray([index]) for index in range(n_samples)]]
     else:
         rng = np.random.default_rng(seed)
-        fold_sets = _fold_sets(classes, int(folds), nrepeat, rng, folds_list, n_samples)
+        fold_sets = _fold_sets(
+            np.asarray(classes.astype(str), dtype=object),
+            int(folds),
+            nrepeat,
+            rng,
+            folds_list,
+            n_samples,
+        )
     predictors = [name for name in blocks if name != result.response_name]
     ncomp = max(result.ncomp[name] for name in predictors)
 
-    errors: dict = {
-        name: {distance: [] for distance in distances} for name in predictors
-    }
-    errors_class: dict = {
-        name: {distance: [] for distance in distances} for name in predictors
-    }
+    # The predictions of every block, distance and component are gathered for
+    # every repetition, as mixOmics does before the error rates are computed.
+    predictions: list = [
+        {
+            name: {
+                distance: [[] for _ in range(ncomp)] for distance in distances
+            }
+            for name in predictors
+        }
+        for _ in range(nrepeat)
+    ]
+    truths: list = [[] for _ in range(nrepeat)]
     votes = {distance: [[] for _ in range(nrepeat)] for distance in distances}
     averaged: list = [[[] for _ in range(ncomp)] for _ in range(nrepeat)]
     weighted: list = [[[] for _ in range(ncomp)] for _ in range(nrepeat)]
@@ -257,12 +272,13 @@ def perf_block(
     }
 
     for repetition, fold_set in enumerate(fold_sets):
+        truth_parts = []
         for fold_index, omitted in enumerate(fold_set):
             train = np.setdiff1d(np.arange(n_samples), omitted)
             model = _fit_fold(
                 result,
                 train,
-                classes[train],
+                classes.iloc[train],
                 initialisations,
                 repetition,
                 fold_index,
@@ -274,28 +290,21 @@ def perf_block(
                 },
                 dist=distances,
             )
-            truth = classes[omitted]
+            truth_parts.append(
+                np.asarray(
+                    [str(value) for value in classes.iloc[omitted]], dtype=object
+                )
+            )
             for name in predictors:
                 for distance in distances:
-                    values = []
-                    per_class_values = []
+                    values = prediction["class"][distance][name]
                     for component in range(ncomp):
-                        predicted = np.asarray(
-                            [
-                                str(value)
-                                for value in prediction["class"][distance][name][
-                                    :, component
-                                ]
-                            ],
-                            dtype=object,
+                        predictions[repetition][name][distance][component].append(
+                            np.asarray(
+                                [str(value) for value in values[:, component]],
+                                dtype=object,
+                            )
                         )
-                        error, per_class = _error_rates(truth, predicted)
-                        values.append(error)
-                        per_class_values.append(per_class)
-                    errors[name][distance].append(values)
-                    errors_class[name][distance].append(
-                        np.asarray(per_class_values, dtype=float)
-                    )
             for distance in distances:
                 majority = np.asarray(
                     [
@@ -312,7 +321,7 @@ def perf_block(
                     dtype=object,
                 )
                 votes[distance][repetition].append((omitted, majority, weighted_vote))
-            levels = list(result.classes.cat.categories)
+            levels = list(model.classes.cat.categories)
             for component in range(ncomp):
                 averaged[repetition][component].append(
                     (
@@ -356,45 +365,66 @@ def perf_block(
                             for value in column.index[column.to_numpy() != 0]
                         ]
                     )
+        truths[repetition] = np.concatenate(truth_parts)
 
     error_rate = {}
     error_rate_sd = {}
     error_rate_class = {}
     for name in predictors:
+        values = {}
+        values_sd = {}
+        values_class = {}
+        for distance in distances:
+            per_repetition = []
+            per_class = []
+            for repetition in range(nrepeat):
+                truth = truths[repetition]
+                errors = []
+                classes_error = []
+                for component in range(ncomp):
+                    predicted = np.concatenate(
+                        predictions[repetition][name][distance][component]
+                    )
+                    error, per_class_values = _error_rates(truth, predicted)
+                    errors.append(error)
+                    classes_error.append(per_class_values)
+                per_repetition.append(errors)
+                per_class.append(classes_error)
+            values[distance] = np.asarray(per_repetition, dtype=float).mean(axis=0)
+            if nrepeat > 1:
+                values_sd[distance] = np.asarray(
+                    per_repetition, dtype=float
+                ).std(axis=0, ddof=1)
+            values_class[distance] = np.asarray(per_class, dtype=float).mean(axis=0)
         error_rate[name] = pd.DataFrame(
-            {
-                distance: np.asarray(values, dtype=float).mean(axis=0)
-                for distance, values in errors[name].items()
-            },
-            index=[f"comp{index + 1}" for index in range(ncomp)],
+            values, index=[f"comp{index + 1}" for index in range(ncomp)]
         )
         if nrepeat > 1:
             error_rate_sd[name] = pd.DataFrame(
-                {
-                    distance: np.asarray(values, dtype=float).std(axis=0, ddof=1)
-                    for distance, values in errors[name].items()
-                },
-                index=[f"comp{index + 1}" for index in range(ncomp)],
+                values_sd, index=[f"comp{index + 1}" for index in range(ncomp)]
             )
-        error_rate_class[name] = {
-            distance: np.asarray(values, dtype=float).mean(axis=0)
-            for distance, values in errors_class[name].items()
-        }
+        error_rate_class[name] = values_class
 
     majority_errors = {}
     weighted_errors = {}
     for distance in distances:
         majority_errors[distance] = np.asarray(
             [
-                _vote_error(classes, _repetition_votes(entries, 1))
-                for entries in votes[distance]
+                _vote_error(
+                    truths[repetition],
+                    _repetition_votes(votes[distance][repetition], 1),
+                )
+                for repetition in range(nrepeat)
             ],
             dtype=float,
         )
         weighted_errors[distance] = np.asarray(
             [
-                _vote_error(classes, _repetition_votes(entries, 2))
-                for entries in votes[distance]
+                _vote_error(
+                    truths[repetition],
+                    _repetition_votes(votes[distance][repetition], 2),
+                )
+                for repetition in range(nrepeat)
             ],
             dtype=float,
         )
@@ -403,8 +433,8 @@ def perf_block(
         error_rate=error_rate,
         error_rate_sd=error_rate_sd,
         error_rate_per_class=error_rate_class,
-        averaged_predict_error_rate=_vote_rates(classes, averaged),
-        weighted_predict_error_rate=_vote_rates(classes, weighted),
+        averaged_predict_error_rate=_vote_rates(truths, averaged),
+        weighted_predict_error_rate=_vote_rates(truths, weighted),
         majority_vote_error_rate=pd.DataFrame(majority_errors).T,
         weighted_vote_error_rate=pd.DataFrame(weighted_errors).T,
         weights=pd.concat(weights_rows, ignore_index=True) if weights_rows else None,
@@ -474,20 +504,21 @@ def _vote_error(truth: np.ndarray, predicted: np.ndarray) -> float:
     return float(np.sum(truth[valid] != predicted[valid])) / truth.size
 
 
-def _vote_rates(truth: np.ndarray, predictions: list) -> pd.DataFrame:
+def _vote_rates(truths: list, predictions: list) -> pd.DataFrame:
     """Return the error rate of every class of a set of predictions.
 
-    The predictions are given with the indices of their samples, so that the
-    samples of every fold are put back in their place.
+    The truth and the predictions are given per repetition, and the samples of
+    every fold are put back in their place before the error is computed.
     """
-    levels = sorted(set(str(value) for value in truth))
-    sizes = {level: int(np.sum(truth == level)) for level in levels}
+    levels = sorted(
+        set(str(value) for truth in truths for value in np.asarray(truth))
+    )
     rows = []
     ncomp = len(predictions[0]) if predictions else 0
     for component in range(ncomp):
         component_rows = []
-        for repetition in predictions:
-            entries = repetition[component]
+        for repetition, truth in enumerate(truths):
+            entries = predictions[repetition][component]
             if not entries:
                 continue
             order = np.argsort(
@@ -495,8 +526,14 @@ def _vote_rates(truth: np.ndarray, predictions: list) -> pd.DataFrame:
             )
             values = np.concatenate([value for _, value in entries])[order]
             error, per_class = _error_rates(truth, values)
+            sizes = {
+                level: int(np.sum(truth == level)) for level in levels
+            }
             component_rows.append(
-                [per_class[index] / sizes[level] for index, level in enumerate(levels)]
+                [
+                    per_class[index] / sizes[level]
+                    for index, level in enumerate(levels)
+                ]
                 + [error, _balanced_error_rate(truth, values)]
             )
         if component_rows:

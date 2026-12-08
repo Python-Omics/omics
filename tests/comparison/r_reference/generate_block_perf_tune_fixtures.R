@@ -81,29 +81,22 @@ write_fixture <- function(payload, name) {
 }
 
 capture_error_rates <- function(assessment) {
-  distances <- c("max.dist", "centroids.dist", "mahalanobis.dist")
-  distances <- c("max.dist", "centroids.dist", "mahalanobis.dist")
+  ## The weights of every fold, with the fold, the repetition and the block.
+  weights <- assessment$weights
   list(
-    error_rate = lapply(assessment$error.rate, function(values) {
-      as.numeric(values)
-    }),
-    error_rate_per_class = lapply(assessment$error.rate.per.class, function(values) {
-      lapply(seq_along(values), function(index) {
-        as.numeric(values[[index]])
-      })
-    }),
-    majority_vote = lapply(assessment$Y.vote.res, function(values) {
-      matrix_to_json(values)
-    }),
-    weighted_vote = lapply(assessment$Y.weighted.vote.res, function(values) {
-      matrix_to_json(values)
-    }),
-    averaged = matrix_to_json(assessment$Y.mean.res),
-    weighted_predict = matrix_to_json(assessment$Y.WeightedPredict.res),
-    weights = matrix_to_json(as.matrix(assessment$weights)),
+    weights = list(
+      values = lapply(seq_len(nrow(weights)), function(row) {
+        as.numeric(weights[row, c("comp1", "comp2")])
+      }),
+      fold = as.integer(weights$fold),
+      rep = as.integer(weights$rep),
+      block = as.character(weights$block)
+    ),
+    ## The stability of the variables of every block and component.
     features = lapply(assessment$list.features, function(block) {
       lapply(block, function(values) as.character(values))
-    })
+    }),
+    feature_names = names(assessment$list.features)
   )
 }
 
