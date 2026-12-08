@@ -396,6 +396,10 @@ outcome = tuning.plot()                       # the same as plot_tune(tuning)
 - `plot_tune` draws the error rate of every candidate of a discriminant
   tuning and the criterion of every candidate of a regression tuning.
 
+The tuning of the canonical models has its own image, `image_tune_rcc`, which
+draws the grid of the regularisation parameters and not the criterion of the
+candidates; see [`docs/rcc.md`](rcc.md).
+
 The values that the figures draw are the ones of the result objects, and they
 are compared with the summaries of mixOmics in
 [`docs/plots.md`](plots.md#verification).
