@@ -104,6 +104,111 @@ def _regression_data(result, measure: str | None, sd: bool) -> dict:
     }
 
 
+def plot_tune_spca(
+    result,
+    optimal: bool = True,
+    sd: bool | None = None,
+    colors=None,
+    ax=None,
+    figsize: tuple[float, float] = (8.0, 6.0),
+    title: str | None = None,
+) -> PlotResult:
+    """Draw the correlation of the candidates of a sparse tuning.
+
+    Port of ``mixOmics::plot.tune.spca``. Every component is drawn with the
+    correlation of its candidates, the deviation of the repetitions when the
+    tuning was repeated, and the selected candidate marked.
+
+    Parameters
+    ----------
+    result : TuneSPCAResult
+        The tuned model.
+    optimal : bool, default=True
+        Whether the selected candidate is marked. mixOmics only marks it when
+        the tuning was repeated at least three times.
+    sd : bool, optional
+        Whether the deviation of the repetitions is drawn.
+    colors : sequence of str, optional
+        The colours of the components.
+    ax : matplotlib.axes.Axes, optional
+        The axes of the plot; they are created when they are not given.
+    figsize : tuple of float, default=(8.0, 6.0)
+        The size of the figure.
+    title : str, optional
+        The title of the plot.
+
+    Returns
+    -------
+    PlotResult
+        The figure, the axes and the data that were drawn.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import ScalarFormatter
+
+    frames = list(result.cor_comp.values())
+    components = list(result.cor_comp)
+    if sd is None:
+        sd = bool(result.call.get("nrepeat", 1) > 2)
+    palette = mixo_colors(len(components), colors)
+
+    if ax is None:
+        fig, axis = plt.subplots(figsize=figsize)
+    else:
+        axis = ax
+        fig = axis.figure
+
+    drawn = pd.concat(
+        [frame.assign(comp=component) for frame, component in zip(frames, components)],
+        ignore_index=True,
+    )
+    for index, (frame, component) in enumerate(zip(frames, components)):
+        axis.plot(
+            frame["keepX"].to_numpy(),
+            frame["cor.mean"].to_numpy(),
+            color=palette[index],
+            marker="o",
+            label=f"comp {index + 1}",
+        )
+        if sd and np.isfinite(frame["cor.sd"].to_numpy()).all():
+            axis.errorbar(
+                frame["keepX"].to_numpy(),
+                frame["cor.mean"].to_numpy(),
+                yerr=frame["cor.sd"].to_numpy(),
+                fmt="none",
+                ecolor=palette[index],
+                capsize=3,
+            )
+        if optimal and result.call.get("nrepeat", 1) > 2:
+            selected = frame[frame["opt.keepX"].notna()]
+            if len(selected):
+                axis.scatter(
+                    selected["keepX"].to_numpy(),
+                    selected["cor.mean"].to_numpy(),
+                    color=palette[index],
+                    marker="D",
+                    s=70,
+                    zorder=5,
+                )
+    axis.set_xscale("log")
+    axis.set_xticks(sorted(drawn["keepX"].unique()))
+    axis.get_xaxis().set_major_formatter(ScalarFormatter())
+    axis.set_xlabel("Number of features selected")
+    axis.set_ylabel("Correlation of components")
+    axis.legend(title="Comp")
+    if title is not None:
+        axis.set_title(title)
+
+    return PlotResult(
+        fig=fig,
+        ax=axis,
+        data={
+            "correlations": drawn,
+            "components": components,
+            "colors": palette,
+        },
+    )
+
+
 def plot_tune(
     result,
     measure: str | None = None,

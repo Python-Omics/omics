@@ -14,7 +14,7 @@ from .plot_arrow import plot_arrow
 from .plot_indiv import plot_indiv
 from .plot_loadings import plot_loadings
 from .plot_perf import plot_perf
-from .plot_tune import plot_tune
+from .plot_tune import plot_tune, plot_tune_spca
 from .plot_var import plot_var
 from .circos import plot_circos
 from .cim import plot_cim
@@ -39,6 +39,7 @@ __all__ = [
     'plot_loadings',
     'plot_perf',
     'plot_tune',
+    'plot_tune_spca',
     'plot_circos',
     'plot_cim',
     'plot_volcano',

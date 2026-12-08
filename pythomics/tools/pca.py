@@ -505,6 +505,101 @@ def _match_logratio(value):
     )
 
 
+def explained_variance(data, variates, ncomp: int) -> np.ndarray:
+    """Port of R's ``mixOmics:::explained_variance``.
+
+    The proportion of the variance of the data that is explained by every
+    component, computed with the variates of the model.
+
+    Parameters
+    ----------
+    data : array-like of shape (n_samples, n_features)
+        The data of the fit; the missing values are set to zero.
+    variates : array-like of shape (n_samples, ncomp)
+        The variates of the model.
+    ncomp : int
+        Number of components.
+
+    Returns
+    -------
+    numpy.ndarray
+        The proportion of the variance explained by every component.
+    """
+    values = np.asarray(data, dtype=float)
+    scores = np.asarray(variates, dtype=float)
+    if ncomp > min(values.shape):
+        raise ValueError(
+            "'ncomp' must be a positive integer smaller than or equal to the "
+            "smallest dimension in X: "
+            f"{min(values.shape)}"
+        )
+    values = np.nan_to_num(values, nan=0.0)
+    norm_squared = float(np.sum(values ** 2))
+    explained = np.zeros(int(ncomp), dtype=float)
+    for component in range(int(ncomp)):
+        column = scores[:, component]
+        projection = column @ values
+        explained[component] = float(
+            projection @ projection / (column @ column) / norm_squared
+        )
+    return explained
+
+
+def eval_non_orthogonality(
+    variates, scale, warn_threshold: float = 0.01, code_red_threshold: float = 0.1
+) -> float:
+    """Port of R's ``mixOmics:::.eval_non_orthogonality``.
+
+    The function measures how far the components are from being orthogonal and
+    warns when the algorithm did not converge to orthogonal components.
+
+    Parameters
+    ----------
+    variates : array-like of shape (n_samples, ncomp)
+        The variates of the model.
+    scale : bool or array-like
+        The scaling of the fit, used in the message.
+    warn_threshold : float, default=0.01
+        Threshold of the warning about the orthogonality.
+    code_red_threshold : float, default=0.1
+        Threshold of the warning about the failure of the algorithm.
+
+    Returns
+    -------
+    float
+        The measured lack of orthogonality.
+    """
+    scores = np.asarray(variates, dtype=float)
+    covariance = scores.T @ scores
+    trace = float(np.trace(covariance))
+    if trace == 0:
+        return 0.0
+    normalised = covariance / trace
+    non_orthogonality = float(
+        np.sum(np.abs(normalised - np.diag(np.diag(normalised))))
+    )
+    scaling_message = ""
+    if non_orthogonality >= warn_threshold and not isinstance(
+        scale, (bool, np.bool_)
+    ):
+        scaling_message = "Consider using 'scale = TRUE' "
+    elif non_orthogonality >= warn_threshold and scale is False:
+        scaling_message = "Consider using 'scale = TRUE' "
+    if non_orthogonality >= code_red_threshold:
+        warnings.warn(
+            "The sPCA algorithm failed to extract orthogonal components. "
+            + scaling_message
+        )
+    elif non_orthogonality >= warn_threshold:
+        warnings.warn(
+            "The extracted components are not completely orthogonal. "
+            "Regard the results with care. "
+            + scaling_message
+            + "\n"
+        )
+    return non_orthogonality
+
+
 def _check_zero_var_columns(X, scale=True, block_name="X"):
     """Raise the mixOmics error for constant columns before scaling.
 
