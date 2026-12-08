@@ -290,7 +290,7 @@ convergence criterion of every fold.
 | `error_rate` | The error rate of every block, one data frame per block with the components as rows and the distances as columns. |
 | `error_rate_sd` | The deviation of the error rate of every repetition. |
 | `error_rate_per_class` | The error rate of every class, one data frame per block and distance with the classes as rows and the components as columns. |
-| `classes` | The predicted class of every sample, one list per block, distance and component, in the order of the folds. |
+| `classes` | The predicted class of every sample, one list per block, distance and component, in the order of the folds; the first repetition is reported. |
 | `averaged_predict_error_rate` | The error rate of the averaged prediction, with one row per class, the overall error rate and the balanced error rate. |
 | `weighted_predict_error_rate` | The error rate of the weighted prediction. |
 | `majority_vote_error_rate` | The error rate of the majority vote, one data frame per distance. |
@@ -640,6 +640,11 @@ receives a number of folds, and the generator of `pythomics` uses its own; the
 explicit folds of mixOmics force `nrepeat` to one. The repetition is
 therefore verified by its structure only.
 
+Two outputs of `perf.diablo()` are not computed: the deviation of the error
+rates of the votes and of the predictions over the repetitions, and the number
+of optimal components (`choice.ncomp`), which needs more than two
+repetitions.
+
 
 ---
 
@@ -653,6 +658,7 @@ therefore verified by its structure only.
 | `use smaller 'ncomp'` | The number of components is larger than the data. | Reduce `ncomp`. |
 | `'design' must be a matrix, or one of c('full', 'null'), or a numeric between 0 and 1.` | The design is not valid. | Use a number between zero and one, a matrix or `"full"`. |
 | `'Y' should be a factor with more than one level` | The outcome has a single class. | Use an outcome with more than one class. |
+| `'perf_block' requires a discriminant model, as 'perf.diablo' does.` | The model is a regression model. | Use `block_plsda` or `block_splsda`. |
 
 ---
 
