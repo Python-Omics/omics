@@ -233,11 +233,19 @@ block models.
 
 - `newdata` is a dictionary of blocks; a block can be missing (it is then
   filled with zeros and a warning is raised) or given in another order.
-- The result holds the prediction of every block (`predict`), the average of
-  the blocks (`AveragedPredict`), the weighted vote of the blocks
-  (`WeightedPredict`), the variates of the new samples (`variates`) and, for
-  a discriminant model, the class of every sample and every distance
-  (`class`), the majority vote (`MajorityVote`) and the weighted vote.
+
+The result holds the prediction of every block (`predict`), the average of
+the blocks (`AveragedPredict`), the weighted vote of the blocks
+(`WeightedPredict`), the variates of the new samples (`variates`) and, for
+a discriminant model, the class of every sample and every distance
+(`class`), the majority vote (`MajorityVote`) and the weighted vote.
+
+A block that is missing is replaced by zeros that are neither centred nor
+scaled, as in mixOmics: its prediction is the centre of the response. The
+prediction of the blocks that are given is returned, and the classes and the
+votes use the blocks that are given, while the averaged and the weighted
+predictions use every block.
+
 
 ### `select_var`
 
@@ -418,8 +426,16 @@ It is built as in R:
 | `block_spls` | every output | `block.spls()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `block_plsda` | every output | `block.plsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `variates`, `loadings` | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `variates`, `loadings` (mode `canonical`) | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `variates`, `loadings` (mode `invariant`) | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `variates`, `loadings` (mode `classic`) | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_splsda` (breast.TCGA) | every output | `block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `predict` | `predict`, `AveragedPredict`, `WeightedPredict` | `predict()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `predict` | `class`, `MajorityVote`, `WeightedVote` | `predict()` | Exact | Fixture and live R tests |
+| `predict` | every output with a block that is missing | `predict()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `predict` | every output with the blocks in another order | `predict()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `weights` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `features` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
@@ -476,6 +492,13 @@ It is built as in R:
   column named `"mahalanobis.dist"` holds the error rate of `"max.dist"`. The
   Python implementation reproduces this behaviour, because the parity with
   mixOmics is the goal of the port.
+- **The modes of the algorithm need the response to be a block.** mixOmics does
+  not extend the number of components when the response is given apart from the
+  blocks, and the modes `"invariant"` and `"classic"` of `block.pls()` fail
+  with the message `'names' attribute [3] must be the same length as the
+  vector [2]`. The comparison of the modes therefore uses a response that is a
+  block of the data, with `indY`; the Python implementation accepts the
+  response apart for every mode.
 
 ---
 
@@ -526,10 +549,19 @@ reports the maximum absolute difference of every dataset, model and output:
 | `nutrimouse` | `block_splsda` | `variates_gene` | 7.8e-15 |
 | `nutrimouse` | `block_pls` (design `0`) | `variates_gene` | 6.2e-15 |
 | `nutrimouse` | `block_pls` (missing values) | `variates_gene` | 8.0e-15 |
+| `nutrimouse` | `block_pls` (mode `canonical`) | `variates_gene` | 7.1e-15 |
+| `nutrimouse` | `block_pls` (mode `invariant`) | `variates_gene` | 7.1e-15 |
+| `nutrimouse` | `block_pls` (mode `classic`) | `variates_gene` | 7.1e-15 |
 | `linnerud` | `block_pls` | `variates_exercise` | 1.6e-15 |
 | `linnerud` | `block_spls` | `variates_exercise` | 4.4e-16 |
+| `breast.TCGA` | `block_splsda` | `variates_mrna` | 1.2e-14 |
+| `breast.TCGA` | `block_splsda` | `loadings_mrna` | 4.8e-15 |
+| `breast.TCGA` | `block_splsda` | `variates_mirna` | 3.2e-14 |
+| `breast.TCGA` | `block_splsda` | `variates_protein` | 4.9e-15 |
+| `breast.TCGA` | `block_splsda` | `weights` | 4.4e-16 |
 
-The predictions of the blocks agree up to `3.6e-15`.
+The predictions of the blocks agree up to `3.9e-15`, with every block, with a
+block that is missing and with the blocks in another order.
 
 ### The performance assessment and the model selection
 

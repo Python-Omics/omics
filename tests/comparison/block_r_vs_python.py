@@ -47,11 +47,17 @@ from block_reference import (  # noqa: E402
     DATASETS,
     build_models,
     difference,
+    missing_newdata_blocks,
     newdata_blocks,
+    reordered_newdata_blocks,
 )
 
 GENERATOR = COMPARISON_DIR / "r_reference" / "generate_block_fixtures.R"
-FIXTURES = {"nutrimouse": "nutrimouse", "linnerud": "linnerud"}
+FIXTURES = {
+    "nutrimouse": "nutrimouse",
+    "linnerud": "linnerud",
+    "breast.TCGA": "breastTCGA",
+}
 
 
 def _run_r(output_dir: Path) -> dict:
@@ -130,26 +136,38 @@ def compare_predictions(reference: dict) -> pd.DataFrame:
         fixture = reference[dataset]
         models = build_models(dataset, fixture)
         newdata = newdata_blocks(dataset)
-        for name in ("pls", "spls", "plsda", "splsda"):
-            if name not in models or f"predict_{name}" not in fixture:
+        missing = missing_newdata_blocks(dataset)
+        reordered = reordered_newdata_blocks(dataset)
+        for key, values in fixture.items():
+            if not key.startswith("predict_"):
                 continue
-            prediction = models[name].predict(newdata)
-            block = list(fixture[f"predict_{name}"]["predict"])[0]
-            expected = np.asarray(
-                fixture[f"predict_{name}"]["predict"][block][0], dtype=float
-            )
-            actual = np.asarray(prediction["predict"][block])[:, :, 0]
+            name = key[len("predict_") :]
+            if name.endswith("_missing"):
+                model_name = name[: -len("_missing")]
+                new = missing
+            elif name.endswith("_reordered"):
+                model_name = name[: -len("_reordered")]
+                new = reordered
+            else:
+                model_name = name
+                new = newdata
+            if model_name not in models:
+                continue
+            prediction = models[model_name].predict(new)
+            block = list(values["predict"])[0]
+            expected = np.asarray(values["predict"][block][0], dtype=float)
+            actual = prediction["predict"][block][:, :, 0]
             rows.append(
                 {
                     "dataset": dataset,
-                    "model": name,
-                    "output": "predict_gene",
+                    "output": f"predict_{name}_{block}",
                     "max_abs_diff": difference(expected, actual),
                 }
             )
     frame = pd.DataFrame(rows)
     frame["within_tolerance"] = frame["max_abs_diff"] <= ATOL
     return frame
+
 
 
 def save_results(metrics: pd.DataFrame, out_dir: Path, make_plots: bool = True) -> list[Path]:
