@@ -20,6 +20,7 @@ algorithm. Log-ratio transformations for compositional data and the multilevel
 | `object$prop_expl_var$X`, `object$cum.var` | `result.prop_expl_var["X"]`, `result.cum_var` |
 | `object$rotation`, `object$x` | `result.rotation`, `result.x` |
 | `object$var.tot`, `object$nzv` | `result.var_tot`, `result.nzv` (not applicable) |
+| `spca`, `ipca`, `sipca`, `tune.pca`, `tune.spca` | `spca`, `ipca`, `sipca`, `tune_pca`, `tune_spca` (see [`docs/pca_family.md`](pca_family.md)) |
 
 `pca()` returns a `PCAResult`; `NipalsPCA` is the scikit-learn compatible
 estimator built on the same engine.
@@ -355,7 +356,7 @@ line and confirmed every difference against the live R package.
 | `nipals` and `impute.nipals` | Verified | Decomposition and imputed values match the live R output. |
 | Python containers and DataFrames | Extension | `PCAResult` is a dataclass with named `pandas` outputs instead of an R list of named matrices. |
 | `NipalsPCA` sklearn attributes | Extension | `components_`, `explained_variance_` and friends are provided for scikit-learn interoperability. |
-| `spca`, `ipca`, `sipca`, `tune.pca` | Out of scope | Not implemented; they are the next steps of the roadmap. |
+| `spca`, `ipca`, `sipca`, `tune.pca`, `tune.spca` | Implemented | They live in [`docs/pca_family.md`](pca_family.md) and are compared with mixOmics in the fixtures and in the live R tests. |
 
 ---
 
@@ -445,10 +446,12 @@ python -m compileall -q pythomics tests
 
 The following mixOmics features are not implemented for PCA:
 
-- sparse PCA (`spca`), independent PCA (`ipca`), sparse independent PCA
-  (`sipca`) and `tune.pca`;
 - the `biplot` visualization (`plotIndiv`, `plotVar` and `plotLoadings` are
   implemented for PCA, see [`docs/plots.md`](plots.md));
+- the sparse, the independent and the sparse independent decompositions and
+  their model selection are implemented in
+  [`docs/pca_family.md`](pca_family.md), and the `logratio` transformation
+  of the independent models does not exist in mixOmics;
 - `perf`, `auroc`, `get.BER` and `get.confusion_matrix`;
 - multilevel decompositions with two factors (only the one-factor design of
   `pca()` is supported);

@@ -102,6 +102,31 @@ decomposition, missing values use the NIPALS algorithm, and CLR, ILR and
 multilevel decompositions are supported. See [docs/pca.md](docs/pca.md) for the
 API, the R-equivalence matrix, and the measured verification.
 
+## Quick start: PCA family
+
+```python
+from pythomics.datasets import load_liver_toxicity
+from pythomics.tools import ipca, spca, sipca, tune_spca
+
+dataset = load_liver_toxicity()
+genes = sorted(set(list(range(1, 61)) + list(range(500, 561))))
+block = dataset.gene.iloc[:, [gene - 1 for gene in genes]]
+
+sparse = spca(block, ncomp=2, keep_x=[10, 5])
+independent = ipca(block, ncomp=2)
+sparse_independent = sipca(block, ncomp=2, keep_x=[10, 5])
+
+selection = tune_spca(
+    block, ncomp=2, nrepeat=3, folds=4, test_keep_x=[5, 10, 20], seed=42
+)
+print(selection.choice_keep_x)
+```
+
+The sparse, the independent and the sparse independent decompositions, and the
+model selection of the PCA, reproduce the ones of mixOmics. See
+[docs/pca_family.md](docs/pca_family.md) for the API, the R-equivalence
+matrix, the measured verification and the intentional differences.
+
 ## Quick start: plots
 
 ```python

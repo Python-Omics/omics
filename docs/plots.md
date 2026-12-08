@@ -461,6 +461,8 @@ model.selectVar(comp=1)       # the R spelling
 | Model | `plot_indiv` | `plot_var` | `plot_loadings` | `select_var` | `background_predict` |
 | --- | --- | --- | --- | --- | --- |
 | `pca` | Yes | Yes | Yes | Yes | No |
+| `spca` | Yes | Yes | Yes | Yes | No |
+| `ipca`, `sipca` | Yes | Yes | Yes | Yes | No |
 | `pls`, `spls` | Yes | Yes | Yes | Yes | No |
 | `plsda`, `splsda` | Yes | Yes (block `X`) | Yes | Yes | Yes |
 | `rcc` | Yes | Yes | No (`selectVar` is missing in R) | Yes | No |
