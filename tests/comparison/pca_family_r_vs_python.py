@@ -66,6 +66,7 @@ FIXTURES = {
     "liver": "liver_toxicity",
     "srbct": "srbct",
     "nutrimouse": "nutrimouse",
+    "diverse16S": "diverse16S",
 }
 
 
