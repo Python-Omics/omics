@@ -285,16 +285,16 @@ It is built as in R:
 
 | Function | Output | R reference | Status | Evidence |
 |---|---|---|---|---|
-| `block_pls` | `variates`, `loadings` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_pls` | `loadings.star` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_pls` | `AVE` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_pls` | `weights` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_pls` | `prop_expl_var` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_spls` | every output | `block.spls()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_plsda` | every output | `block.plsda()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `predict` | `predict`, `AveragedPredict`, `WeightedPredict` | `predict()` | Exact at `atol=1e-3` | Fixture and live R tests |
-| `predict` | `class`, `MajorityVote` | `predict()` | Exact | Fixture and live R tests |
+| `block_pls` | `variates`, `loadings` | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `loadings.star` | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `AVE` | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `weights` | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_pls` | `prop_expl_var` | `block.pls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_spls` | every output | `block.spls()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_plsda` | every output | `block.plsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `predict` | `predict`, `AveragedPredict`, `WeightedPredict` | `predict()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `predict` | `class`, `MajorityVote`, `WeightedVote` | `predict()` | Exact | Fixture and live R tests |
 
 ### Intentional differences
 
@@ -312,9 +312,12 @@ It is built as in R:
   initialisation of R and `7.1e-15` with it.
 - **The tolerance of the comparison.** The algorithm stops when the loadings
   change by less than `1e-6`, and the arithmetic of the two libraries differs
-  in the last bits, so the components agree up to `1e-3` instead of `1e-6`.
+  in the last bits, so the components can differ in the last digits of the
+  convergence; the comparison uses `atol=1e-6` and `rtol=0`, and the measured
+  differences are smaller than `1e-14`.
 - **The number of iterations.** The number of iterations of every component
-  can differ by a few units, for the same reason.
+  can differ by a few units, for the same reason; the comparison allows a
+  difference of five iterations.
 - **The names of the arguments.** The arguments of R that contain a dot use an
   underscore in Python: `keepX` is `keep_x` and `keepY` is `keep_y`.
 - **The scheme and the initialisation.** The block models of mixOmics always
@@ -335,7 +338,7 @@ block with missing values.
 
 The reference values come from mixOmics 6.39.0 (commit
 `b46a71a431d95435da6578ea4652b5e7dec69132`) with R 4.6.1. The tolerance is
-`atol=1e-3` and `rtol=0`, as explained above.
+`atol=1e-6` and `rtol=0`, as explained above.
 
 ```bash
 pytest tests/comparison/block_vs_r_fixture_test.py -q

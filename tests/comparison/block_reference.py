@@ -22,7 +22,7 @@ from pythomics.models.block import block_pls, block_plsda, block_spls, block_spl
 # The algorithm stops when the loadings change by less than 1e-6, and the
 # arithmetic of the two libraries differs in the last bits, so the variates
 # agree up to 1e-4; see tests/comparison/analyse_block_initialisation.R.
-ATOL = 1e-3
+ATOL = 1e-6
 DATASETS = ("nutrimouse", "linnerud")
 
 
