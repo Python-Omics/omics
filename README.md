@@ -102,6 +102,26 @@ decomposition, missing values use the NIPALS algorithm, and CLR, ILR and
 multilevel decompositions are supported. See [docs/pca.md](docs/pca.md) for the
 API, the R-equivalence matrix, and the measured verification.
 
+## Quick start: plots
+
+```python
+from pythomics.datasets import load_linnerud
+from pythomics.models import pls
+from pythomics.visualizations import plot_indiv, plot_loadings, plot_var
+
+dataset = load_linnerud()
+model = pls(dataset.exercise, dataset.physiological, ncomp=2)
+
+fig, ax = plot_indiv(model, comp=(1, 2), ellipse=True, centroid=True)
+fig, ax = plot_var(model, comp=(1, 2))
+fig, ax = plot_loadings(model, comp=(1, 2))
+```
+
+The same three functions work for PCA, PLS, sPLS, PLS-DA, sPLS-DA and RCC,
+and they return the data that were drawn so the figures can be verified
+against mixOmics. See [docs/plots.md](docs/plots.md) for the API, the
+R-equivalence matrix, and the measured verification.
+
 ## Example datasets
 
 `pythomics.datasets` packages the example datasets distributed with

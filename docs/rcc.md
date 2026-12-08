@@ -14,6 +14,9 @@ with more variables than samples. `pythomics` implements the algorithm of
 > `rcc` is a **function**, not a scikit-learn estimator. `tune_rcc` lives in
 > `pythomics.tools` and returns a `TuneRCCResult`.
 
+The generic sample, variable and loading plots of every model, including the
+canonical ones, are documented in [`docs/plots.md`](plots.md).
+
 ---
 
 ## Contents

@@ -13,6 +13,9 @@ mixOmics workflows:
 | `splsda(X, Y, keepX=, ...)` | `splsda(X, Y, keep_x=, ...)` |
 | `predict(object, newdata)` | `PLSResult.predict(newdata)` |
 | `selectVar(object, comp)` | `PLSResult.select_var(comp)` / `selectVar(comp)` |
+| `plotIndiv(object, ...)` | `plot_indiv(model, ...)` |
+| `plotVar(object, ...)` | `plot_var(model, ...)` |
+| `plotLoadings(object, ...)` | `plot_loadings(model, ...)` |
 | `vip(object)` | `PLSResult.vip()` |
 | `summary(object)` | `PLSResult.summary()` |
 | `print(object)` | `print(result)` / `result.print()` |
@@ -257,6 +260,9 @@ Returns non-zero loadings for one component, ordered by absolute value. For
 non-DA models both `"X"` and `"Y"` are returned by default. `block` can be a
 name or a 1-based block index. For DA models only `"X"` is selected by default
 and the output is flattened to `{"name": ..., "value": ..., "comp": comp}`.
+
+The sample, variable and loading plots of the PLS family are documented in
+[`docs/plots.md`](plots.md).
 
 #### `vip`
 
@@ -650,7 +656,8 @@ use `atol=1e-6`, `rtol=0`.
 The following mixOmics features are not implemented for PLS:
 
 - multilevel decomposition (`multilevel`);
-- PLS visualization (`plotIndiv`, `plotVar`, `plotLoadings`, `cim`, `network`);
+- the remaining PLS visualizations `cim` and `network` (`plotIndiv`, `plotVar`
+  and `plotLoadings` are implemented, see [`docs/plots.md`](plots.md));
 - NaN handling in MINT multi-study, DIABLO, block PLS, or MINT PLS; NaN support
   is scoped to the single-study two-block PLS family;
 - ILR and other log-ratio transformations beyond CLR.

@@ -13,6 +13,7 @@ algorithm. Log-ratio transformations for compositional data and the multilevel
 | `nipals(X, ncomp=, max.iter=, tol=)` | `nipals(X, ncomp=, max_iter=, tol=)` |
 | `impute.nipals(X, ncomp=)` | `impute_nipals(X, ncomp=)` |
 | `selectVar(object, comp)` | `PCAResult.select_var(comp)` / `selectVar(comp)` |
+| `plotIndiv`, `plotVar`, `plotLoadings` | `plot_indiv(model, ...)`, `plot_var(model, ...)`, `plot_loadings(model, ...)` (see [`docs/plots.md`](plots.md)) |
 | `print(object)` | `print(result)` / `result.print()` |
 | `plot(object, type="barplot")` | `result.plot(type="barplot")` |
 | `object$loadings$X`, `object$variates$X` | `result.loadings["X"]`, `result.variates["X"]` |
@@ -446,8 +447,8 @@ The following mixOmics features are not implemented for PCA:
 
 - sparse PCA (`spca`), independent PCA (`ipca`), sparse independent PCA
   (`sipca`) and `tune.pca`;
-- the sample and variable visualizations `plotIndiv`, `plotVar`, `biplot` and
-  `plotLoadings`;
+- the `biplot` visualization (`plotIndiv`, `plotVar` and `plotLoadings` are
+  implemented for PCA, see [`docs/plots.md`](plots.md));
 - `perf`, `auroc`, `get.BER` and `get.confusion_matrix`;
 - multilevel decompositions with two factors (only the one-factor design of
   `pca()` is supported);
