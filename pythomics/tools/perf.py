@@ -70,6 +70,12 @@ class PerfPLSResult:
             "call": dict(self.call),
         }
 
+    def plot(self, **kwargs):
+        """Draw the performance measures, as ``plot`` does in mixOmics."""
+        from pythomics.visualizations.plot_perf import plot_perf
+
+        return plot_perf(self, **kwargs)
+
 
 @dataclass
 class PerfPLSDAResult:
@@ -83,6 +89,9 @@ class PerfPLSDAResult:
         Mean Balanced Error Rate per component and distance.
     error_rate_sd : pandas.DataFrame
         Standard deviation of the error rate per component and distance.
+    error_rate_ber_sd : pandas.DataFrame
+        Standard deviation of the balanced error rate per component and
+        distance.
     error_rate_all : pandas.DataFrame
         Error rate of every repetition.
     error_rate_class : dict
@@ -107,7 +116,9 @@ class PerfPLSDAResult:
     error_rate: pd.DataFrame
     error_rate_ber: pd.DataFrame
     error_rate_sd: pd.DataFrame
+    error_rate_ber_sd: pd.DataFrame
     error_rate_all: pd.DataFrame
+    error_rate_ber_all: dict
     error_rate_class: dict
     error_rate_class_all: dict
     predict: dict
@@ -143,6 +154,12 @@ class PerfPLSDAResult:
             "choice_ncomp": self.choice_ncomp,
             "call": dict(self.call),
         }
+
+    def plot(self, **kwargs):
+        """Draw the error rates, as ``plot`` does in mixOmics."""
+        from pythomics.visualizations.plot_perf import plot_perf
+
+        return plot_perf(self, **kwargs)
 
 
 def _validated_matrix(values, name: str) -> np.ndarray:
@@ -862,6 +879,7 @@ def perf_plsda(
     error_rate_all = np.zeros((n_components, len(distances), repetitions))
     error_rate_ber_all = np.zeros((n_components, len(distances), repetitions))
     error_rate_sd = np.zeros((n_components, len(distances)))
+    error_rate_ber_sd = np.zeros((n_components, len(distances)))
     error_rate_class_all = {
         distance: np.zeros((len(classes), n_components, repetitions))
         for distance in distances
@@ -931,6 +949,11 @@ def perf_plsda(
     error_rate_ber = error_rate_ber_all.mean(axis=2)
     error_rate_sd = error_rate_all.std(axis=2, ddof=1) if repetitions > 1 else np.zeros(
         (n_components, len(distances))
+    )
+    error_rate_ber_sd = (
+        error_rate_ber_all.std(axis=2, ddof=1)
+        if repetitions > 1
+        else np.zeros((n_components, len(distances)))
     )
     error_rate_class = {
         distance: error_rate_class_all[distance].mean(axis=2)
@@ -1005,6 +1028,11 @@ def perf_plsda(
         index=[f"comp{index + 1}" for index in range(n_components)],
         columns=distances,
     )
+    error_rate_ber_sd_frame = pd.DataFrame(
+        error_rate_ber_sd,
+        index=[f"comp{index + 1}" for index in range(n_components)],
+        columns=distances,
+    )
     error_rate_all_frame = {
         distance: pd.DataFrame(
             error_rate_all[:, index, :],
@@ -1033,7 +1061,16 @@ def perf_plsda(
         error_rate=error_rate_frame,
         error_rate_ber=error_rate_ber_frame,
         error_rate_sd=error_rate_sd_frame,
+        error_rate_ber_sd=error_rate_ber_sd_frame,
         error_rate_all=error_rate_all_frame,
+        error_rate_ber_all={
+            distance: pd.DataFrame(
+                error_rate_ber_all[:, index, :],
+                index=[f"comp{component + 1}" for component in range(n_components)],
+                columns=[f"nrep{repetition + 1}" for repetition in range(repetitions)],
+            )
+            for index, distance in enumerate(distances)
+        },
         error_rate_class=error_rate_class_frame,
         error_rate_class_all={
             distance: error_rate_class_all[distance]
