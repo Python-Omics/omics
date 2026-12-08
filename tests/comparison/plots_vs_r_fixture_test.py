@@ -33,6 +33,7 @@ from plots_reference import (
     check_loadings_contributions,
     check_select_var,
     check_var,
+    compare_assessment_plots,
 )
 
 REFERENCE = Path(__file__).parent / "r_reference"
@@ -171,3 +172,10 @@ def test_select_var_matches_r_fixture(dataset, request):
                 fixture[key][name],
                 f"{dataset} {key} {name}",
             )
+
+
+def test_the_new_plots_match_r_fixture(request):
+    """The background, the network, the arrows and the assessments match R."""
+    for dataset in DATASETS:
+        fixture, _ = request.getfixturevalue(dataset)
+        compare_assessment_plots(dataset, fixture)

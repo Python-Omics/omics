@@ -34,6 +34,7 @@ from plots_reference import (
     check_loadings_contributions,
     check_select_var,
     check_var,
+    compare_assessment_plots,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -185,3 +186,9 @@ def test_select_var_matches_live_r(dataset, live_fixtures):
                 fixture[key][name],
                 f"{dataset} {key} {name}",
             )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_new_plots_match_live_r(dataset, live_fixtures):
+    """The background, the network, the arrows and the assessments match R."""
+    compare_assessment_plots(dataset, live_fixtures[dataset])
