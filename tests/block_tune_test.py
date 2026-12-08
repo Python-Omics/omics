@@ -46,8 +46,8 @@ def test_the_candidates_follow_the_grid_of_r():
 
     assert candidates == [
         {"gene": 5, "lipid": 3},
-        {"gene": 5, "lipid": 5},
         {"gene": 10, "lipid": 3},
+        {"gene": 5, "lipid": 5},
         {"gene": 10, "lipid": 5},
     ]
 
@@ -93,7 +93,7 @@ def test_the_error_rate_of_every_candidate_is_computed(dataset):
         seed=42,
     )
 
-    assert list(outcome.error_rate.index) == ["5_3", "5_5", "10_3", "10_5"]
+    assert list(outcome.error_rate.index) == ["5_3", "10_3", "5_5", "10_5"]
     assert list(outcome.error_rate.columns) == ["comp1", "comp2"]
     assert np.all(outcome.error_rate.to_numpy() >= 0)
     assert np.all(outcome.error_rate.to_numpy() <= 1)

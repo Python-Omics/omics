@@ -128,13 +128,18 @@ class BlockTuneResult:
     error_rate_sd : pandas.DataFrame
         The deviation of the error rate of every candidate and component.
     error_rate_all : dict
-        The error rate of every candidate, component and distance.
+        The error rate of every candidate, component and repetition.
     error_rate_class : dict
-        The error rate of every class, per component.
+        The error rate of every class of the selected candidate, one data frame
+        per component with the classes as rows and the repetitions as columns.
+    error_rate_class_mean : dict
+        The mean error rate of every class of the selected candidate.
     choice_keep_x : dict
         The number of variables that is selected in every block.
     choice_ncomp : dict
-        The number of components that is selected.
+        The number of components that is selected and the error rate of the
+        selected candidate; the number of components needs more than two
+        repetitions.
     measure : str
         The measure of the selection, ``"overall"`` or ``"BER"``.
     call : dict
@@ -145,6 +150,7 @@ class BlockTuneResult:
     error_rate_sd: pd.DataFrame | None = None
     error_rate_all: dict = field(default_factory=dict)
     error_rate_class: dict = field(default_factory=dict)
+    error_rate_class_mean: dict = field(default_factory=dict)
     choice_keep_x: dict = field(default_factory=dict)
     choice_ncomp: dict = field(default_factory=dict)
     measure: str = "overall"
@@ -183,6 +189,17 @@ def _distance_labels(dist) -> list[str]:
     if dist is None or "all" in dist:
         return list(DISTANCES)
     return [str(value) for value in dist if value in DISTANCES]
+
+
+def _vote_labels(values) -> np.ndarray:
+    """Return the classes of a vote, keeping the samples without a consensus.
+
+    The samples without a consensus of the blocks are missing, as the ``NA``
+    of the tables of ``mixOmics``.
+    """
+    return np.asarray(
+        [None if value is None else str(value) for value in values], dtype=object
+    )
 
 
 def _error_rates(
@@ -603,22 +620,14 @@ def perf_block(
                     (
                         np.asarray(omitted, dtype=int),
                         {
-                            component: np.asarray(
-                                [
-                                    str(value)
-                                    for value in majority[f"comp{component + 1}"]
-                                ],
-                                dtype=object,
+                            component: _vote_labels(
+                                majority[f"comp{component + 1}"]
                             )
                             for component in range(ncomp)
                         },
                         {
-                            component: np.asarray(
-                                [
-                                    str(value)
-                                    for value in weighted_vote[f"comp{component + 1}"]
-                                ],
-                                dtype=object,
+                            component: _vote_labels(
+                                weighted_vote[f"comp{component + 1}"]
                             )
                             for component in range(ncomp)
                         },
@@ -992,16 +1001,17 @@ def _candidates(test_keep_x: dict, blocks: dict) -> list[dict]:
     """Return the combinations of the candidates of the variables.
 
     The combinations follow the ``expand.grid`` of R: the first block varies
-    the fastest.
+    the fastest.  The candidates of every block are sorted, as the internal
+    routine of mixOmics does before it builds the grid.
     """
     names = list(test_keep_x)
-    grids = [np.asarray(test_keep_x[name], dtype=int) for name in names]
+    grids = [np.sort(np.asarray(test_keep_x[name], dtype=int)) for name in names]
     total = int(np.prod([grid.size for grid in grids]))
     candidates = []
     for index in range(total):
         values = {}
         remainder = index
-        for position in range(len(names) - 1, -1, -1):
+        for position in range(len(names)):
             size = grids[position].size
             values[names[position]] = int(grids[position][remainder % size])
             remainder //= size
@@ -1031,6 +1041,50 @@ def _select_candidate(
     return int(ties[int(np.argmin(percentages))])
 
 
+def _tune_error(
+    truth: np.ndarray,
+    predicted: np.ndarray,
+    levels: list[str],
+    measure: str,
+) -> float:
+    """Return the error rate of a set of predictions, as ``MCVfold`` does.
+
+    The overall error rate is the number of misclassified samples divided by
+    the number of samples; the balanced error rate is the mean of the error
+    rates of the classes.  A prediction that is not one of the classes of the
+    outcome counts as an error.
+    """
+    if measure == "overall":
+        correct = np.count_nonzero(
+            [value is not None and value == truth_value
+             for truth_value, value in zip(truth, predicted)]
+        )
+        return float(truth.size - correct) / truth.size
+    return _balanced_error_rate(truth, predicted)
+
+
+def _tune_class_errors(
+    truth: np.ndarray, predicted: np.ndarray, levels: list[str]
+) -> np.ndarray:
+    """Return the error rate of every class of a set of predictions.
+
+    The formula is the one of ``MCVfold.block.splsda``: the number of
+    misclassified samples of the class divided by the number of samples of the
+    class.
+    """
+    errors = np.zeros(len(levels), dtype=float)
+    for index, level in enumerate(levels):
+        selected = truth == level
+        count = int(np.count_nonzero(selected))
+        if not count:
+            continue
+        right = np.count_nonzero(
+            [value == level for value in predicted[selected]]
+        )
+        errors[index] = (count - right) / count
+    return errors
+
+
 def tune_block_plsda(
     X,
     Y=None,
@@ -1050,12 +1104,19 @@ def tune_block_plsda(
     folds_list=None,
     n_jobs: int = 1,
     initialisations=None,
+    signif_threshold: float = 0.01,
 ) -> BlockTuneResult:
     """Select the number of variables of every block of a block model.
 
     Port of ``mixOmics::tune.block.plsda`` and
     ``mixOmics::tune.block.splsda``: the components are tuned one after the
     other, and the candidates of every component are cross-validated.
+
+    The candidates of every component are the combinations of
+    ``test_keepX``, as the ``expand.grid`` of R; the error rate of a
+    candidate is computed over all the samples, as in ``MCVfold``: the
+    predictions of the folds are put back in their place before the error
+    rate is computed.
 
     Parameters
     ----------
@@ -1082,7 +1143,7 @@ def tune_block_plsda(
     nrepeat : int, default=1
         The number of repetitions.
     dist : sequence of str, default=("max.dist",)
-        The distances of the prediction.
+        The distances of the prediction; the first one is used, as in R.
     measure : {"overall", "BER"}, default="BER"
         The measure of the selection.
     weighted : bool, default=True
@@ -1090,12 +1151,18 @@ def tune_block_plsda(
     seed : int, optional
         The seed of the generator of the folds.
     folds_list : sequence, optional
-        The explicit folds of every repetition.
+        The explicit folds of every component and repetition, as a list of
+        index arrays with 0-based indices; the number of repetitions is the
+        number of partitions that it holds.
     n_jobs : int, default=1
         The number of parallel jobs.
     initialisations : sequence, optional
         The initialisation of the loadings of every component, repetition and
-        fold, as the ones that mixOmics uses.
+        fold, as the ones that mixOmics uses.  The first level is the
+        component that is tuned.
+    signif_threshold : float, default=0.01
+        The significance level of the one-sided t-test that selects the number
+        of components.
 
     Returns
     -------
@@ -1129,13 +1196,36 @@ def tune_block_plsda(
         if classes.nunique() < 2:
             raise ValueError("'X[[indY]]' should be a factor with more than one level")
     values = np.asarray(classes.astype(str), dtype=object)
+    levels = [str(level) for level in classes.cat.categories]
     n_samples = values.size
+    rng = np.random.default_rng(seed)
     if validation == "loo":
         nrepeat = 1
-        fold_sets = [[np.asarray([index]) for index in range(n_samples)]]
+        fold_sets = [
+            [[np.asarray([index]) for index in range(n_samples)]]
+            for _ in range(ncomp)
+        ]
+    elif folds_list is not None:
+        # The explicit folds hold one partition per component and repetition,
+        # as the folds that mixOmics draws are captured.
+        if nrepeat != len(folds_list[0]):
+            warnings.warn(
+                "the explicit folds define the repetitions of the "
+                f"cross-validation: 'nrepeat' is set to "
+                f"'{len(folds_list[0])}'.",
+                stacklevel=2,
+            )
+            nrepeat = len(folds_list[0])
+        fold_sets = [
+            [[np.asarray(fold, dtype=int) for fold in repetition]
+             for repetition in component]
+            for component in folds_list
+        ]
     else:
-        rng = np.random.default_rng(seed)
-        fold_sets = _fold_sets(values, int(folds), nrepeat, rng, folds_list, n_samples)
+        fold_sets = [
+            _fold_sets(values, int(folds), nrepeat, rng, None, n_samples)
+            for _ in range(ncomp)
+        ]
 
     if test_keepX is None:
         test_keepX = {
@@ -1153,27 +1243,39 @@ def tune_block_plsda(
             chosen[name] = list(values)
 
     candidates = _candidates(test_keepX, blocks)
+    component_names = [f"comp{index + 1}" for index in range(ncomp)]
     error_rate = pd.DataFrame(
-        np.nan, index=[_candidate_name(item, blocks) for item in candidates],
-        columns=[f"comp{index + 1}" for index in range(ncomp)],
+        np.nan,
+        index=[_candidate_name(item, blocks) for item in candidates],
+        columns=component_names,
     )
     error_rate_sd = pd.DataFrame(
         np.nan, index=error_rate.index, columns=error_rate.columns
     )
     error_rate_all: dict = {}
     error_rate_class: dict = {}
+    error_rate_class_mean: dict = {}
+    error_opt: list = []
+    key = "WeightedVote" if weighted else "MajorityVote"
 
     for component in range(1, ncomp + 1):
-        component_errors = []
-        component_classes = []
-        for repetition, fold_set in enumerate(fold_sets):
-            fold_errors = np.zeros(len(candidates), dtype=float)
-            fold_classes = []
+        # The error rate of every candidate and repetition, computed over all
+        # the samples, as in MCVfold.
+        repetitions = np.zeros((nrepeat, len(candidates)), dtype=float)
+        repetitions_class = np.zeros(
+            (nrepeat, len(candidates), len(levels)), dtype=float
+        )
+        predictions = [
+            np.full(n_samples, None, dtype=object) for _ in candidates
+        ]
+        for repetition, fold_set in enumerate(fold_sets[component - 1]):
             for fold_index, omitted in enumerate(fold_set):
                 train = np.setdiff1d(np.arange(n_samples), omitted)
                 initialisation = None
                 if initialisations is not None:
-                    initialisation = initialisations[repetition][fold_index]
+                    initialisation = initialisations[component - 1][repetition][
+                        fold_index
+                    ]
                 for index, candidate in enumerate(candidates):
                     keep = {
                         name: chosen[name] + [candidate[name]] for name in blocks
@@ -1194,46 +1296,57 @@ def tune_block_plsda(
                         },
                         dist=distances,
                     )
-                    truth = values[omitted]
-                    for distance in distances:
-                        key = "WeightedVote" if weighted else "MajorityVote"
-                        votes = np.asarray(
-                            [
-                                str(value)
-                                for value in prediction[key][distance][
-                                    f"comp{component}"
-                                ]
-                            ],
-                            dtype=object,
-                        )
-                        if measure == "overall":
-                            error = _vote_error(truth, votes)
-                        else:
-                            error = _balanced_error_rate(truth, votes)
-                        fold_errors[index] += error / len(fold_set)
-                        if component == 1:
-                            fold_classes.append(votes)
-            component_errors.append(fold_errors)
-            component_classes.append(fold_classes)
-        values_component = np.asarray(component_errors, dtype=float)
-        error_rate.iloc[:, component - 1] = values_component.mean(axis=0)
+                    votes = _vote_labels(
+                        prediction[key][distances[0]][f"comp{component}"]
+                    )
+                    predictions[index][omitted] = votes
+            for index in range(len(candidates)):
+                repetitions[repetition, index] = _tune_error(
+                    values, predictions[index], levels, measure
+                )
+                repetitions_class[repetition, index] = _tune_class_errors(
+                    values, predictions[index], levels
+                )
+        means = repetitions.mean(axis=0)
+        error_rate.iloc[:, component - 1] = means
         if nrepeat > 1:
-            error_rate_sd.iloc[:, component - 1] = values_component.std(
-                axis=0, ddof=1
-            )
-        error_rate_all[f"comp{component}"] = values_component
-        selected = _select_candidate(candidates, values_component.mean(axis=0), blocks)
+            error_rate_sd.iloc[:, component - 1] = repetitions.std(axis=0, ddof=1)
+        error_rate_all[f"comp{component}"] = repetitions.T
+        selected = _select_candidate(candidates, means, blocks)
         for name in blocks:
             chosen[name] = chosen[name] + [candidates[selected][name]]
-        error_rate_class[f"comp{component}"] = component_classes
+        error_rate_class[f"comp{component}"] = pd.DataFrame(
+            repetitions_class[:, selected, :].T,
+            index=levels,
+            columns=[f"nrep.{index + 1}" for index in range(nrepeat)],
+        )
+        error_rate_class_mean[f"comp{component}"] = repetitions_class[
+            :, selected, :
+        ].mean(axis=0)
+        error_opt.append(repetitions[:, selected])
+
+    # The number of optimal components follows the one-sided t-test of
+    # mixOmics; it needs more than two repetitions and more than one
+    # component.
+    if nrepeat > 2 and ncomp > 1:
+        optimum = t_test_process(
+            np.asarray(error_opt, dtype=float).T, alpha=signif_threshold
+        )
+        choice_ncomp = {
+            "ncomp": int(optimum),
+            "values": np.asarray(error_opt, dtype=float).T,
+        }
+    else:
+        choice_ncomp = {"ncomp": None, "values": None}
 
     return BlockTuneResult(
         error_rate=error_rate,
         error_rate_sd=error_rate_sd,
         error_rate_all=error_rate_all,
         error_rate_class=error_rate_class,
+        error_rate_class_mean=error_rate_class_mean,
         choice_keep_x={name: list(values) for name, values in chosen.items()},
-        choice_ncomp={"ncomp": None, "values": None},
+        choice_ncomp=choice_ncomp,
         measure=measure,
         call={
             "method": "tune.block.splsda",
@@ -1243,7 +1356,7 @@ def tune_block_plsda(
             "design": design,
             "scale": scale,
             "validation": validation,
-            "folds": int(folds),
+            "folds": int(folds) if folds_list is None else len(fold_sets[0]),
             "nrepeat": int(nrepeat),
             "dist": list(distances),
             "measure": measure,
