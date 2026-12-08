@@ -152,6 +152,33 @@ def test_the_plot_of_the_tuning_draws_the_correlation(liver_block):
     assert len(outcome.data["correlations"]) == 6
 
 
+def test_the_parallel_execution_gives_the_same_result(liver_block):
+    """The number of jobs does not change the result of the tuning."""
+    arguments = dict(
+        ncomp=2,
+        nrepeat=3,
+        folds=4,
+        test_keepX=[5, 10, 20],
+        seed=42,
+    )
+
+    sequential = tune_spca(liver_block, n_jobs=1, **arguments)
+    parallel = tune_spca(liver_block, n_jobs=2, **arguments)
+
+    assert sequential.choice_keep_x == parallel.choice_keep_x
+    for name, frame in sequential.cor_comp.items():
+        np.testing.assert_allclose(
+            frame["cor.mean"].to_numpy(),
+            parallel.cor_comp[name]["cor.mean"].to_numpy(),
+            atol=ATOL,
+        )
+        np.testing.assert_allclose(
+            frame["cor.sd"].to_numpy(),
+            parallel.cor_comp[name]["cor.sd"].to_numpy(),
+            atol=ATOL,
+        )
+
+
 def test_an_invalid_number_of_folds_is_rejected(liver_block):
     """The number of folds is checked."""
     with pytest.raises(ValueError, match="folds"):

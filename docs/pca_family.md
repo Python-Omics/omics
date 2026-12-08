@@ -235,6 +235,8 @@ predicted for the test rows and the component of the full model is measured.
   the comparison against R exact, because the random streams of R and of NumPy
   differ. The folds of R are captured with a trace of `spca` in the generator
   of the fixtures.
+- `n_jobs`: the number of jobs of the candidates; the result does not depend
+  on it.
 
 The result is a `TuneSPCAResult`, with the slots `choice_keep_x` and
 `cor_comp` of R, and its plot is drawn with `result.plot()`.
@@ -435,8 +437,9 @@ jupyter nbconvert --to notebook --execute --inplace tests/comparison/pca_family_
   within-variation matrix is not compared with the one of R in the fixtures.
 - The `logratio` transformation of `ipca` and `sipca` does not exist in R and
   is not implemented.
-- `tune_spca` does not use the parallel engine of `BiocParallel`; the folds
-  are computed sequentially.
+- `tune_spca` computes the candidates with `joblib`, and not with the
+  parallel engine of `BiocParallel`; the result does not depend on the number
+  of jobs.
 - The `biplot` of mixOmics is not implemented.
 - The sparse models of the PLS family are not affected by these functions.
 

@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 
 from .pca import PCAResult, _scale_matrix, pca
 from .perf import _t_test_process
@@ -257,6 +258,80 @@ def _pairwise_correlation(left: np.ndarray, right: np.ndarray) -> float:
     return float(first @ second / denominator)
 
 
+def _candidate_scores(
+    scaled: np.ndarray,
+    component: int,
+    keep: list[int],
+    center,
+    scale,
+    test_folds: list[list[np.ndarray]],
+) -> np.ndarray:
+    """Return the correlation of every repetition of one candidate.
+
+    The candidate is fitted on the full data, and the component that is
+    predicted for the test rows of every fold is compared with the component
+    of the full model.
+    """
+    n_samples = scaled.shape[0]
+    full = spca(
+        scaled, ncomp=component, keepX=keep, center=center, scale=False
+    )
+    scores = np.zeros(len(test_folds), dtype=float)
+    for repetition, folds_of_repetition in enumerate(test_folds):
+        correlations = []
+        for test_indices in folds_of_repetition:
+            train = np.setdiff1d(np.arange(n_samples), test_indices)
+            actual = full.variates["X"].to_numpy()[test_indices, component - 1]
+            train_model = spca(
+                scaled[train],
+                ncomp=component,
+                keepX=keep,
+                center=center,
+                scale=False,
+            )
+            test_data = scaled[test_indices].copy()
+            prediction = None
+            for step in range(1, component + 1):
+                if step != 1:
+                    coefficient = (test_data.T @ prediction) / float(
+                        prediction @ prediction
+                    )
+                    test_data = test_data - np.outer(prediction, coefficient)
+                prediction = test_data @ train_model.loadings["X"].to_numpy()[
+                    :, step - 1
+                ]
+            correlations.append(abs(_pairwise_correlation(prediction, actual)))
+        scores[repetition] = float(np.nanmean(np.asarray(correlations, dtype=float)))
+    return scores
+
+
+def _repetition_folds(
+    n_samples: int,
+    folds: int,
+    nrepeat: int,
+    candidates: int,
+    rng: np.random.Generator,
+    folds_list,
+    component: int,
+) -> list[list[list[np.ndarray]]]:
+    """Return the test folds of every candidate and repetition."""
+    result = []
+    for index in range(candidates):
+        repetitions = []
+        for repetition in range(nrepeat):
+            if folds_list is None:
+                repetitions.append(_split_folds(n_samples, folds, rng))
+            else:
+                repetitions.append(
+                    [
+                        np.asarray(fold, dtype=int)
+                        for fold in folds_list[component - 1][index][repetition]
+                    ]
+                )
+        result.append(repetitions)
+    return result
+
+
 def tune_spca(
     X,
     ncomp: int = 2,
@@ -361,54 +436,27 @@ def tune_spca(
     choice: list[int] = []
     for component in range(1, ncomp + 1):
         keep_so_far = list(choice)
-        scores = np.zeros((nrepeat, len(candidates)), dtype=float)
-        for index, candidate in enumerate(candidates):
-            keep = keep_so_far + [candidate]
-            full = spca(
+        test_folds = _repetition_folds(
+            n_samples,
+            int(folds),
+            nrepeat,
+            len(candidates),
+            rng,
+            folds_list,
+            component,
+        )
+        computed = Parallel(n_jobs=int(n_jobs))(
+            delayed(_candidate_scores)(
                 scaled,
-                ncomp=component,
-                keepX=keep,
-                center=center,
-                scale=False,
+                component,
+                keep_so_far + [candidates[index]],
+                center,
+                scale,
+                test_folds[index],
             )
-            for repetition in range(nrepeat):
-                if folds_list is None:
-                    test_folds = _split_folds(n_samples, int(folds), rng)
-                else:
-                    test_folds = [
-                        np.asarray(fold, dtype=int)
-                        for fold in folds_list[component - 1][index][repetition]
-                    ]
-                values_correlation = []
-                for test_indices in test_folds:
-                    train = np.setdiff1d(np.arange(n_samples), test_indices)
-                    actual = full.variates["X"].to_numpy()[
-                        test_indices, component - 1
-                    ]
-                    train_model = spca(
-                        scaled[train],
-                        ncomp=component,
-                        keepX=keep,
-                        center=center,
-                        scale=False,
-                    )
-                    test_data = scaled[test_indices].copy()
-                    prediction = None
-                    for step in range(1, component + 1):
-                        if step != 1:
-                            coefficient = (test_data.T @ prediction) / float(
-                                prediction @ prediction
-                            )
-                            test_data = test_data - np.outer(prediction, coefficient)
-                        prediction = test_data @ train_model.loadings["X"].to_numpy()[
-                            :, step - 1
-                        ]
-                    values_correlation.append(
-                        abs(_pairwise_correlation(prediction, actual))
-                    )
-                scores[repetition, index] = float(
-                    np.nanmean(np.asarray(values_correlation, dtype=float))
-                )
+            for index in range(len(candidates))
+        )
+        scores = np.column_stack(computed)
         means = scores.mean(axis=0)
         if nrepeat > 2:
             selected = _t_test_process(scores, alpha=0.1, alternative="less") - 1
