@@ -248,6 +248,83 @@ result.select_var(comp=1, block=None)
 Returns the variables of every block whose loading is not zero on the
 component, ordered by decreasing absolute value.
 
+### `perf_block`
+
+```python
+perf_block(
+    result,
+    validation="Mfold",
+    folds=10,
+    nrepeat=1,
+    dist=("all",),
+    seed=None,
+    folds_list=None,
+    n_jobs=1,
+    initialisations=None,
+)
+```
+
+Assesses the cross-validated performance of a block model, as
+`mixOmics::perf.diablo` does.
+
+- `validation`: `"Mfold"` or `"loo"`; the leave-one-out scheme is not
+  repeated.
+- `folds`: the number of folds; the samples are stratified by class.
+- `dist`: the distances of the prediction, `"max.dist"`,
+  `"centroids.dist"` and `"mahalanobis.dist"`.
+- `folds_list`: the explicit folds of every repetition, as a list of index
+  arrays with 0-based indices; it makes the comparison against R exact.
+- `initialisations`: the initialisation of the loadings of every component,
+  repetition and fold, as the ones that mixOmics uses.
+
+The result is a `BlockPerfResult` with the error rate of every block, the
+error rate of every class, the error rate of the averaged and of the weighted
+prediction, the error rate of the majority and of the weighted vote, the
+weights of every fold, the stability of the variables of every block and the
+convergence criterion of every fold.
+
+The method `result.perf(...)` builds the same assessment with the model.
+
+### `tune_block_plsda` and `tune_block_splsda`
+
+```python
+tune_block_plsda(
+    X,
+    Y=None,
+    indY=None,
+    ncomp=2,
+    test_keepX=None,
+    already_tested_X=None,
+    design=None,
+    scale=True,
+    validation="Mfold",
+    folds=10,
+    nrepeat=1,
+    dist=("max.dist",),
+    measure="BER",
+    weighted=True,
+    seed=None,
+    folds_list=None,
+    n_jobs=1,
+    initialisations=None,
+)
+```
+
+Selects the number of variables of every block of a block model, as
+`mixOmics::tune.block.plsda` and `mixOmics::tune.block.splsda` do.
+
+- `test_keepX`: the candidates of the number of variables of every block; the
+  combinations follow the `expand.grid` of R.
+- `already_tested_X`: the number of variables that is already selected in
+  every block.
+- `measure`: `"overall"` or `"BER"`.
+- `weighted`: whether the weighted vote is used instead of the majority vote.
+
+The components are tuned one after the other, and the result is a
+`BlockTuneResult` with the error rate of every candidate and component, the
+deviation of the error rate, the error rate of every class and the number of
+variables that is selected in every block.
+
 ---
 
 ## Algorithm and R compatibility
@@ -295,6 +372,10 @@ It is built as in R:
 | `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `predict` | `predict`, `AveragedPredict`, `WeightedPredict` | `predict()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `predict` | `class`, `MajorityVote`, `WeightedVote` | `predict()` | Exact | Fixture and live R tests |
+| `perf_block` | `error.rate`, `error.rate.per.class` | `perf.diablo()` | Implemented, the comparison with R is pending | Unit tests |
+| `perf_block` | the error rates of the votes | `perf.diablo()` | Implemented, the comparison with R is pending | Unit tests |
+| `perf_block` | `weights`, `features` | `perf.diablo()` | Implemented, the comparison with R is pending | Unit tests |
+| `tune_block_plsda` | `error.rate`, `choice.keepX` | `tune.block.plsda()` | Implemented, the comparison with R is pending | Unit tests |
 
 ### Intentional differences
 
@@ -371,6 +452,21 @@ reports the maximum absolute difference of every dataset, model and output:
 
 The predictions of the blocks agree up to `3.6e-15`.
 
+### The performance assessment and the model selection
+
+The Python implementation of `perf.diablo` and of `tune.block.plsda` follows
+the structure of R: the folds are stratified by class, every fold fits a block
+PLS-DA model on the training rows, and the error rates of the predictions and
+of the votes are computed.
+
+The comparison against R is still pending, and the reason is known: mixOmics
+initialises the loadings of every model that is fitted inside the
+cross-validation with an approximate singular value decomposition whose sign
+is randomised, so the reference needs the initialisation of every fit, of
+every fold, of every repetition and of every candidate. The fixtures have to
+capture them with a trace of `initialisation_by_svd`, exactly like the
+fixtures of the block models capture the initialisation of the full model.
+
 ### Sign differences
 
 The sign of the components of the block models is arbitrary: it follows the
@@ -384,10 +480,9 @@ aligned values agree up to `1e-14`.
 
 The following features of mixOmics are not implemented yet:
 
-- the performance assessment of the block models (`perf.diablo`), which is
-  the subject of the next session;
-- the tuning of the block models (`tune.block.plsda`), which is the subject
-  of the next session;
+- the comparison against R of the performance assessment (`perf.diablo`) and
+  of the model selection (`tune.block.plsda`), which needs the
+  initialisation of every fit of the cross-validation;
 - the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
   the sample, variable and loading plots of the blocks), which are the
   subject of the session after that;

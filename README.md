@@ -178,6 +178,36 @@ deprecado en favor de `block_splsda`. Ver
 [docs/block.md](docs/block.md) para la API, la matriz de equivalencia, la
 verificación medida y las diferencias intencionales.
 
+## Quick start: perf y tune de DIABLO
+
+```python
+from pythomics.datasets import load_nutrimouse
+from pythomics.models import block_plsda, perf_block, tune_block_plsda
+
+dataset = load_nutrimouse()
+blocks = {
+    "gene": dataset.gene.iloc[:, :40],
+    "lipid": dataset.lipid.iloc[:, :20],
+}
+
+model = block_plsda(blocks, Y=dataset.diet, ncomp=2, design=1)
+assessment = model.perf(folds=4, nrepeat=2, seed=42)
+print(assessment.error_rate["gene"])
+
+selection = tune_block_plsda(
+    blocks, Y=dataset.diet, ncomp=2,
+    test_keepX={"gene": [5, 10], "lipid": [3, 5]},
+    design=1, folds=4, nrepeat=2, seed=42,
+)
+print(selection.choice_keep_x)
+```
+
+`perf_block` reproduce `mixOmics::perf.diablo` y `tune_block_plsda` y
+`tune_block_splsda` reproducen `mixOmics::tune.block.plsda`: las tasas de
+error por bloque, por distancia y por regla de voto, y la selección del
+número de variables de cada bloque. Ver
+[docs/block.md](docs/block.md).
+
 ## Example datasets
 
 `pythomics.datasets` packages the example datasets distributed with
