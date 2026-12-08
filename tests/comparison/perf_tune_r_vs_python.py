@@ -60,7 +60,7 @@ from pythomics.tools.perf import perf_pls, perf_plsda  # noqa: E402
 from pythomics.tools.tune_pls import tune_spls, tune_splsda  # noqa: E402
 
 ATOL = 1e-6
-CRITERION_ATOL = 0.2
+CRITERION_ATOL = 1e-6
 REFERENCE = ROOT / "tests" / "comparison" / "r_reference"
 GENERATOR = REFERENCE / "generate_perf_tune_fixtures.R"
 
@@ -230,16 +230,13 @@ def compare() -> pd.DataFrame:
         "liver/tune_spls",
         "choice_keep_x",
         _maximum(case["choice_keep_x"], outcome.choice_keep_x),
-        tolerance=10,
     )
     add(
         "liver/tune_spls",
         "choice_keep_y",
         _maximum(case["choice_keep_y"], outcome.choice_keep_y),
-        tolerance=1,
     )
     reference = pd.DataFrame(case["measure_pred_values"])
-    reference["mean"] = [float(value[0]) for value in reference["value"]]
     merged = pd.merge(
         reference,
         outcome.measure_pred,
@@ -247,15 +244,10 @@ def compare() -> pd.DataFrame:
         how="outer",
         suffixes=("_r", "_py"),
     )
-    expected = np.sort(merged["mean_r"].to_numpy())
-    actual = np.sort(merged["mean_py"].to_numpy())
-    difference = _maximum(expected, actual)
-    add(
-        "liver/tune_spls",
-        "measure_pred",
-        difference,
-        tolerance=CRITERION_ATOL * float(np.max(np.abs(expected))),
+    difference = _maximum(
+        merged["mean_r"].to_numpy(), merged["mean_py"].to_numpy()
     )
+    add("liver/tune_spls", "measure_pred", difference, tolerance=CRITERION_ATOL)
 
     return pd.DataFrame(rows)
 
