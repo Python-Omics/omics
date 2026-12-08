@@ -261,6 +261,7 @@ perf_block(
     folds_list=None,
     n_jobs=1,
     initialisations=None,
+    signif_threshold=0.01,
 )
 ```
 
@@ -273,11 +274,12 @@ Assesses the cross-validated performance of a block model, as
 - `dist`: the distances of the prediction, `"max.dist"`,
   `"centroids.dist"` and `"mahalanobis.dist"`.
 - `folds_list`: the explicit folds of every repetition, as a list of index
-  arrays with 0-based indices; it makes the comparison against R exact. As in
-  mixOmics, the explicit folds make the repetition useless: `nrepeat` is set
-  to one.
+  arrays with 0-based indices. It makes the comparison against R exact; the
+  number of repetitions is the number of partitions that it holds.
 - `initialisations`: the initialisation of the loadings of every component,
   repetition and fold, as the ones that mixOmics uses.
+- `signif_threshold`: the significance level of the one-sided t-test that
+  selects the number of components.
 
 The result is a `BlockPerfResult` with the error rate of every block, the
 error rate of every class, the error rate of the averaged and of the weighted
@@ -290,13 +292,21 @@ convergence criterion of every fold.
 | `error_rate` | The error rate of every block, one data frame per block with the components as rows and the distances as columns. |
 | `error_rate_sd` | The deviation of the error rate of every repetition. |
 | `error_rate_per_class` | The error rate of every class, one data frame per block and distance with the classes as rows and the components as columns. |
+| `error_rate_per_class_sd` | The deviation of the error rate of every class. |
+| `error_rate_all` | The error rate of every repetition, one array per block and distance with the repetitions as rows and the components as columns. |
+| `error_rate_class_all` | The error rate of every class of every repetition. |
 | `classes` | The predicted class of every sample, one list per block, distance and component, in the order of the folds; the first repetition is reported. |
 | `averaged_predict_error_rate` | The error rate of the averaged prediction, with one row per class, the overall error rate and the balanced error rate. |
+| `averaged_predict_error_rate_sd` | The deviation of the error rate of the averaged prediction. |
 | `weighted_predict_error_rate` | The error rate of the weighted prediction. |
+| `weighted_predict_error_rate_sd` | The deviation of the error rate of the weighted prediction. |
 | `majority_vote_error_rate` | The error rate of the majority vote, one data frame per distance. |
+| `majority_vote_error_rate_sd` | The deviation of the error rate of the majority vote. |
 | `weighted_vote_error_rate` | The error rate of the weighted vote, one data frame per distance. |
+| `weighted_vote_error_rate_sd` | The deviation of the error rate of the weighted vote. |
 | `weights` | The weights of the blocks of every fold, with the name of the block, the fold and the repetition. |
 | `features` | The variables that are selected in every fold, one list per block and component. |
+| `choice_ncomp` | The number of components that is selected, one data frame per prediction framework; the frames are empty when the cross-validation has less than three repetitions. |
 | `crit` | The convergence criterion of every fold. |
 
 The method `result.perf(...)` builds the same assessment with the model.
@@ -397,6 +407,10 @@ It is built as in R:
 | `perf_block` | `AveragedPredict.error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `WeightedPredict.error.rate` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `class` | `perf.diablo()` | Exact | Fixture and live R tests |
+| `perf_block` | `error.rate.sd`, `error.rate.per.class.sd` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `MajorityVote.error.rate.sd`, `WeightedVote.error.rate.sd` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `AveragedPredict.error.rate.sd`, `WeightedPredict.error.rate.sd` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `choice.ncomp` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `tune_block_plsda` | `error.rate`, `choice.keepX` | `tune.block.plsda()` | Implemented, the comparison with R is pending | Unit tests |
 
 
@@ -456,6 +470,7 @@ The reference values come from mixOmics 6.39.0 (commit
 pytest tests/comparison/block_vs_r_fixture_test.py -q
 pytest tests/comparison/block_vs_r_test.py -q -m r_oracle
 pytest tests/comparison/block_perf_tune_vs_r_fixture_test.py -q
+pytest tests/comparison/block_perf_repeat_vs_r_fixture_test.py -q
 pytest tests/comparison/block_perf_tune_vs_r_test.py -q -m r_oracle
 ```
 
@@ -464,7 +479,8 @@ The fixtures are produced by
 dataset, and the folds and the initialisation are captured with traces. The
 fixtures of the assessment are produced by
 `tests/comparison/r_reference/generate_block_perf_tune_fixtures.R`, one file
-per dataset.
+per dataset for the assessment with explicit folds and one file per dataset
+for the repeated assessment.
 
 ### Maximum difference per dataset, model and output
 
@@ -533,6 +549,33 @@ folds, and they are stored with 0-based indices, the convention of
 `pythomics`. The `initialisation` argument of `perf_block` and of
 `tune_block_plsda` receives the captured initialisations: one entry per
 component, fold and repetition.
+
+### How the repetitions are captured
+
+`perf.diablo()` draws the folds itself when it receives a number of folds, and
+the folds of every repetition are captured with a trace of the internal
+routine that stratifies the samples, `stratified.subsampling`:
+
+```r
+trace(
+  "stratified.subsampling",
+  where = NSPACE,
+  exit = quote({
+    capture_env$folds[[length(capture_env$folds) + 1]] <- lapply(
+      returnValue()$SAMPLE,
+      function(fold) as.integer(fold) - 1L
+    )
+  }),
+  print = FALSE
+)
+```
+
+The explicit folds of `pythomics` hold one partition per repetition, so the
+repetition of the cross-validation is compared with mixOmics exactly: the
+`folds_list` argument receives the folds of every repetition and the number of
+repetitions is the number of partitions that it holds. The initialisations are
+captured in the order of the fits of mixOmics, that is the repetitions, the
+folds of every repetition and the components of every fold.
 
 ### The error rates of the assessment
 
@@ -609,6 +652,36 @@ reports the maximum absolute difference of every dataset and of every output:
 The stability of the variables of the blocks is exact as well: the same
 variables are selected in the same folds.
 
+### Maximum difference of the repeated assessment
+
+The assessment with several repetitions is compared with the one of mixOmics
+as well, with the folds that mixOmics draws and with the same initialisations.
+The reference uses five folds and three repetitions:
+
+| Dataset | Output | Maximum difference |
+| --- | --- | --- |
+| `nutrimouse` | `error.rate` of the blocks | 5.6e-17 |
+| `nutrimouse` | `error.rate.sd` of the blocks | 3.5e-17 |
+| `nutrimouse` | `error.rate.per.class` | 0 (exact) |
+| `nutrimouse` | `error.rate.per.class.sd` | 5.6e-17 |
+| `nutrimouse` | `MajorityVote.error.rate` | 1.1e-16 |
+| `nutrimouse` | `WeightedVote.error.rate` | 5.6e-17 |
+| `nutrimouse` | `AveragedPredict.error.rate` | 0 (exact) |
+| `nutrimouse` | `WeightedPredict.error.rate` | 5.6e-17 |
+| `nutrimouse` | `choice.ncomp` | 0 (exact) |
+| `breast.TCGA` | `error.rate` of the blocks | 4.2e-17 |
+| `breast.TCGA` | `error.rate.sd` of the blocks | 4.9e-17 |
+| `breast.TCGA` | `error.rate.per.class` | 1.1e-16 |
+| `breast.TCGA` | `error.rate.per.class.sd` | 5.6e-17 |
+| `breast.TCGA` | `MajorityVote.error.rate` | 5.6e-17 |
+| `breast.TCGA` | `WeightedVote.error.rate` | 2.8e-17 |
+| `breast.TCGA` | `AveragedPredict.error.rate` | 0 (exact) |
+| `breast.TCGA` | `WeightedPredict.error.rate` | 5.6e-17 |
+| `breast.TCGA` | `choice.ncomp` | 0 (exact) |
+
+The deviation of the error rates of the votes and of the predictions agrees up
+to `5.6e-17`.
+
 ### Sign differences
 
 The sign of the components of the block models is arbitrary: it follows the
@@ -624,26 +697,14 @@ sign: the comparison of the assessment does not need any alignment.
 The following features of mixOmics are not implemented yet:
 
 - the comparison against R of the model selection (`tune.block.plsda`);
-- the exploration of several candidates of `keepX` for one block, that is the
-  multi-model mode of the engine of mixOmics;
 - the multi-model exploration of the sparse models, that is, the combinations
   of several values of `keepX` for one block;
-- `wrapper.rgcca` and `wrapper.sgccca`, which share the engine of the block
+- `wrapper.rgcca` and `wrapper.sgcca`, which share the engine of the block
   models but have their own arguments; they are out of scope;
 - the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
   the sample, variable and loading plots of the blocks), which are the
   subject of the session after that.
 
-The repetition of the cross-validation cannot be compared with mixOmics
-exactly: `perf.diablo()` draws the folds with the generator of R when it
-receives a number of folds, and the generator of `pythomics` uses its own; the
-explicit folds of mixOmics force `nrepeat` to one. The repetition is
-therefore verified by its structure only.
-
-Two outputs of `perf.diablo()` are not computed: the deviation of the error
-rates of the votes and of the predictions over the repetitions, and the number
-of optimal components (`choice.ncomp`), which needs more than two
-repetitions.
 
 
 ---

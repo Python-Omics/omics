@@ -60,12 +60,17 @@ def _run_r(output_dir: Path) -> dict:
     )
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr)
-    return {
+    reference = {
         name: json.loads(
             (output_dir / f"block_perf_tune_{file}.json").read_text(encoding="utf-8")
         )
         for name, file in FIXTURES.items()
     }
+    for name, file in FIXTURES.items():
+        reference[name]["repeat"] = json.loads(
+            (output_dir / f"block_perf_repeat_{file}.json").read_text(encoding="utf-8")
+        )["repetition"]
+    return reference
 
 
 def _blocks(dataset: str):
@@ -252,6 +257,191 @@ def compare(reference: dict) -> pd.DataFrame:
     return frame
 
 
+def _repeated_assessment(fixture: dict, dataset: str):
+    """Return the repeated assessment of the model of one dataset."""
+    from pythomics.models.block import block_splsda
+
+    blocks, classes, keep, design = _blocks(dataset)
+    ncomp = 2
+    model = block_splsda(
+        blocks, Y=classes, ncomp=ncomp, keepX=keep, design=design
+    )
+    repetition = fixture["repeat"]
+    folds = [
+        [np.asarray(fold, dtype=int) for fold in group]
+        for group in repetition["folds"]
+    ]
+    nrepeat = len(folds)
+    n_folds = len(folds[0])
+    values = repetition["initialisation"]
+    initialisations = [
+        [
+            [
+                [np.asarray(vector, dtype=float) for vector in item]
+                for item in values[
+                    (rep * n_folds + fold) * ncomp : (rep * n_folds + fold + 1) * ncomp
+                ]
+            ]
+            for fold in range(n_folds)
+        ]
+        for rep in range(nrepeat)
+    ]
+    return model.perf(
+        folds_list=folds,
+        nrepeat=nrepeat,
+        dist=("all",),
+        initialisations=initialisations,
+    )
+
+
+def compare_repeated(reference: dict) -> pd.DataFrame:
+    """Compare the repeated assessment of every dataset with the reference."""
+    rows = []
+    for dataset in DATASETS:
+        fixture = reference[dataset]
+        outcome = _repeated_assessment(fixture, dataset)
+        perf = fixture["repeat"]
+        for name, values in perf["error_rate"].items():
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_error_rate[{name}]",
+                    "max_abs_diff": _difference(values, outcome.error_rate[name].to_numpy()),
+                }
+            )
+        for name, values in perf["error_rate_sd"].items():
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_error_rate_sd[{name}]",
+                    "max_abs_diff": _difference(
+                        values, outcome.error_rate_sd[name].to_numpy()
+                    ),
+                }
+            )
+        for name, per_distance in perf["error_rate_per_class"].items():
+            for distance, values in per_distance.items():
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "output": f"repeat_error_rate_per_class[{name}][{distance}]",
+                        "max_abs_diff": _difference(
+                            values,
+                            outcome.error_rate_per_class[name][distance].to_numpy(),
+                        ),
+                    }
+                )
+        for name, per_distance in perf["error_rate_per_class_sd"].items():
+            for distance, values in per_distance.items():
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "output": f"repeat_error_rate_per_class_sd[{name}][{distance}]",
+                        "max_abs_diff": _difference(
+                            values,
+                            outcome.error_rate_per_class_sd[name][distance].to_numpy(),
+                        ),
+                    }
+                )
+        rows.append(
+            {
+                "dataset": dataset,
+                "output": "repeat_averaged_predict",
+                "max_abs_diff": _difference(
+                    perf["averaged_predict_error_rate"],
+                    outcome.averaged_predict_error_rate.to_numpy(),
+                ),
+            }
+        )
+        rows.append(
+            {
+                "dataset": dataset,
+                "output": "repeat_averaged_predict_sd",
+                "max_abs_diff": _difference(
+                    perf["averaged_predict_error_rate_sd"],
+                    outcome.averaged_predict_error_rate_sd.to_numpy(),
+                ),
+            }
+        )
+        rows.append(
+            {
+                "dataset": dataset,
+                "output": "repeat_weighted_predict",
+                "max_abs_diff": _difference(
+                    perf["weighted_predict_error_rate"],
+                    outcome.weighted_predict_error_rate.to_numpy(),
+                ),
+            }
+        )
+        rows.append(
+            {
+                "dataset": dataset,
+                "output": "repeat_weighted_predict_sd",
+                "max_abs_diff": _difference(
+                    perf["weighted_predict_error_rate_sd"],
+                    outcome.weighted_predict_error_rate_sd.to_numpy(),
+                ),
+            }
+        )
+        for distance, values in perf["majority_vote_error_rate"].items():
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_majority_vote[{distance}]",
+                    "max_abs_diff": _difference(
+                        values, outcome.majority_vote_error_rate[distance].to_numpy()
+                    ),
+                }
+            )
+        for distance, values in perf["majority_vote_error_rate_sd"].items():
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_majority_vote_sd[{distance}]",
+                    "max_abs_diff": _difference(
+                        values,
+                        outcome.majority_vote_error_rate_sd[distance].to_numpy(),
+                    ),
+                }
+            )
+        for distance, values in perf["weighted_vote_error_rate"].items():
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_weighted_vote[{distance}]",
+                    "max_abs_diff": _difference(
+                        values, outcome.weighted_vote_error_rate[distance].to_numpy()
+                    ),
+                }
+            )
+        for distance, values in perf["weighted_vote_error_rate_sd"].items():
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_weighted_vote_sd[{distance}]",
+                    "max_abs_diff": _difference(
+                        values,
+                        outcome.weighted_vote_error_rate_sd[distance].to_numpy(),
+                    ),
+                }
+            )
+        for framework, values in perf["choice_ncomp"].items():
+            computed = outcome.choice_ncomp[framework]
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"repeat_choice_ncomp[{framework}]",
+                    "max_abs_diff": _difference(
+                        np.asarray(values, dtype=float).reshape(computed.shape),
+                        computed.to_numpy(),
+                    ),
+                }
+            )
+    frame = pd.DataFrame(rows)
+    frame["within_tolerance"] = frame["max_abs_diff"] <= ATOL
+    return frame
+
+
 def save_results(metrics: pd.DataFrame, out_dir: Path, make_plots: bool = True) -> list[Path]:
     """Store the comparison metrics and their diagnostics."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -282,8 +472,12 @@ def run_comparison(out_dir: Path, make_plots: bool = True) -> dict:
     with tempfile.TemporaryDirectory(prefix="block_perf_r_vs_python_") as temporary:
         reference = _run_r(Path(temporary))
         metrics = compare(reference)
+        repeated = compare_repeated(reference)
+    metrics = pd.concat([metrics, repeated], ignore_index=True)
+    metrics["within_tolerance"] = metrics["max_abs_diff"] <= ATOL
     paths = save_results(metrics, out_dir, make_plots)
     return {"metrics": metrics, "plot_paths": paths}
+
 
 
 def build_parser() -> argparse.ArgumentParser:
