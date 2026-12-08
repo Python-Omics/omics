@@ -284,10 +284,16 @@ def _resolve_ind_y(blocks: dict, ind_y) -> int | None:
 
 
 def _create_design(blocks: dict, design, ind_y: int | None) -> np.ndarray:
-    """Return the design matrix of the model, as ``.create_design`` does."""
+    """Return the design matrix of the model, as ``.create_design`` does.
+
+    The response is a block of its own when its index is beyond the blocks;
+    otherwise it is one of the blocks and the design holds one row and one
+    column less.
+    """
     names = list(blocks)
     size = len(names)
-    if ind_y is not None:
+    if ind_y is not None and ind_y >= size:
+        # The response is an extra block.
         size += 1
     if design is None:
         matrix = 1.0 - np.eye(size)
@@ -1274,16 +1280,26 @@ def predict_block(result: BlockResult, newdata, dist=("all",), **kwargs) -> dict
             "a block of 'X'"
         )
     rows = None
+    for name in predictors:
+        if name in matched:
+            rows = _as_block(matched[name], name)[0].shape[0]
+            break
     prepared = {}
     for name in predictors:
-        values, features, samples = _as_block(
-            matched.get(name, np.zeros((1, result.X[name].shape[1]))),
-            name,
-        )
-        if rows is None:
-            rows = values.shape[0]
+        if name in matched:
+            values, features, samples = _as_block(matched[name], name)
+        else:
+            # The blocks that are missing are replaced by zeros, as in R.
+            values = np.zeros((rows, result.X[name].shape[1]))
+            features = [f"{name}{index + 1}" for index in range(values.shape[1])]
+            samples = []
         if values.shape[0] != rows:
             raise ValueError("All entries of 'newdata' must have the same number of rows")
+        if name not in matched:
+            # The blocks that are missing are replaced by zeros, and they are
+            # not centred nor scaled, as in R.
+            prepared[name] = values
+            continue
         expected = list(result.X.columns) if hasattr(result.X, "columns") else None
         if expected is not None and list(features) != list(expected):
             raise ValueError(
@@ -1338,9 +1354,13 @@ def predict_block(result: BlockResult, newdata, dist=("all",), **kwargs) -> dict
         )
         norms = np.sum(train_variates ** 2, axis=0)
         variates[name] = estimated * norms
+    # The prediction of a block that is missing is not returned, as in R; the
+    # averaged and the weighted predictions use every block, with the missing
+    # ones replaced by zeros.
+    present = [name for name in predictors if name in matched]
     output = {
-        "predict": predictions,
-        "variates": variates,
+        "predict": {name: predictions[name] for name in present},
+        "variates": {name: variates[name] for name in present},
     }
     stacked = np.stack(
         [predictions[name][:, :, :components] for name in predictors], axis=3
@@ -1352,8 +1372,12 @@ def predict_block(result: BlockResult, newdata, dist=("all",), **kwargs) -> dict
         weights = np.asarray(result.weights.to_numpy(), dtype=float).mean(axis=1)
         output["WeightedPredict"] = _weighted_predict(stacked, weights)
     if result.is_da:
+        # The classes and the votes use the blocks that are given, as in R.
+        stacked = np.stack(
+            [predictions[name][:, :, :components] for name in present], axis=3
+        )
         output.update(
-            _predict_classes(result, stacked, output, dist=dist, predictors=predictors)
+            _predict_classes(result, stacked, output, dist=dist, predictors=present)
         )
     return output
 
