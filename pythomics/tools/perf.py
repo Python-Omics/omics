@@ -16,6 +16,7 @@ discriminant models (``plsda``/``splsda``).
 from __future__ import annotations
 
 import logging
+import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -161,11 +162,16 @@ def _variable_mask(matrix: np.ndarray) -> np.ndarray:
     """Return the mask of the columns with a non-zero variance.
 
     The internal ``MCVfold`` routine of mixOmics removes the columns whose
-    variance is exactly zero on the training rows of every fold.
+    variance is exactly zero on the training rows of every fold.  The variance
+    ignores the missing values, as ``matrixStats::colVars`` does.
     """
     if matrix.shape[0] < 2:
         return np.ones(matrix.shape[1], dtype=bool)
-    return np.asarray(np.var(matrix, axis=0, ddof=1) > 0)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Mean of empty slice")
+        warnings.filterwarnings("ignore", message="Degrees of freedom <= 0 for slice")
+        variance = np.nanvar(matrix, axis=0, ddof=1)
+    return np.asarray(variance > 0)
 
 
 def _nzv_mask(matrix: np.ndarray) -> np.ndarray:
@@ -173,13 +179,17 @@ def _nzv_mask(matrix: np.ndarray) -> np.ndarray:
 
     The cross-validation of the regression models removes the columns whose
     variance on the training rows is not larger than the machine epsilon, as
-    the internal ``.perf.mixo_pls_cv`` routine of mixOmics does.
+    the internal ``.perf.mixo_pls_cv`` routine of mixOmics does.  A column
+    with missing values has no variance in R and is therefore kept.
     """
     if matrix.shape[0] < 2:
         return np.ones(matrix.shape[1], dtype=bool)
-    return np.asarray(
-        np.var(matrix, axis=0) > np.finfo(float).eps
-    )
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Mean of empty slice")
+        warnings.filterwarnings("ignore", message="Degrees of freedom <= 0 for slice")
+        variance = np.nanvar(matrix, axis=0)
+    keep = variance > np.finfo(float).eps
+    return np.asarray(np.where(np.isnan(variance), True, keep))
 
 
 def _column_correlations(left: np.ndarray, right: np.ndarray) -> np.ndarray:

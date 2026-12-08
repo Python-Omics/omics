@@ -307,6 +307,30 @@ perf_nutri_nan <- perf(
 nutri_nan_folds_all <- fold_sets_to_json(capture_env$stratified)
 nutri_nan_folds <- lapply(nutri_nan_folds_all[1:3], identity)
 
+reset_capture()
+set.seed(SEED)
+perf_nutri_nan_spl <- perf(
+  splsda(X_nutri_missing, y_nutri, ncomp = 2, keepX = c(10, 5)),
+  validation = "Mfold", folds = 4, nrepeat = 3, dist = "all", seed = SEED
+)
+nutri_nan_spl_folds_all <- fold_sets_to_json(capture_env$stratified)
+nutri_nan_spl_folds <- lapply(nutri_nan_spl_folds_all[1:3], identity)
+
+reset_capture()
+set.seed(SEED)
+tune_nutri_nan <- tune.splsda(
+  X_nutri_missing, y_nutri, ncomp = 2,
+  test.keepX = c(3, 5, 8, 10), measure = "BER", dist = "max.dist",
+  validation = "Mfold", folds = 4, nrepeat = 3, seed = SEED
+)
+tune_nutri_nan_folds_all <- fold_sets_to_json(capture_env$stratified)
+tune_nutri_nan_folds <- lapply(
+  seq_len(2),
+  function(component) tune_nutri_nan_folds_all[
+    ((component - 1) * 3 + 1):(component * 3)
+  ]
+)
+
 nutrimouse_fixture <- list(
   meta = list(
     r_version = R.version$version.string,
@@ -351,6 +375,28 @@ nutrimouse_fixture <- list(
     error_rate_all = error_rate_all_json(perf_nutri_nan$error.rate.all),
     error_rate_class = class_mean_json(perf_nutri_nan$error.rate.class),
     choice_ncomp = matrix_to_json(perf_nutri_nan$choice.ncomp)
+  ),
+  perf_splsda_nan = list(
+    folds = nutri_nan_spl_folds,
+    missing = list(row = c(1, 6), column = c(1, 4)),
+    error_rate = list(
+      overall = matrix_to_json(perf_nutri_nan_spl$error.rate$overall),
+      BER = matrix_to_json(perf_nutri_nan_spl$error.rate$BER)
+    ),
+    error_rate_all = error_rate_all_json(perf_nutri_nan_spl$error.rate.all),
+    error_rate_class = class_mean_json(perf_nutri_nan_spl$error.rate.class),
+    choice_ncomp = matrix_to_json(perf_nutri_nan_spl$choice.ncomp)
+  ),
+  tune_splsda_nan = list(
+    folds = tune_nutri_nan_folds,
+    missing = list(row = c(1, 6), column = c(1, 4)),
+    keep_x_grid = c(3, 5, 8, 10),
+    choice_keep_x = as.integer(tune_nutri_nan$choice.keepX),
+    error_rate = matrix_to_json(tune_nutri_nan$error.rate),
+    error_rate_all = lapply(tune_nutri_nan$error.rate.all, function(values) {
+      matrix_to_json(values)
+    }),
+    error_rate_class = matrix_to_json(tune_nutri_nan$error.rate.class)
   ),
   tune_splsda = list(
     folds = tune_nutri_folds,
