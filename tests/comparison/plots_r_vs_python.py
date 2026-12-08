@@ -50,9 +50,15 @@ from plots_reference import (  # noqa: E402
     groups,
     normalise_selection,
 )
-from pythomics.visualizations import plot_indiv, plot_loadings, plot_var  # noqa: E402
+from pythomics.visualizations import (  # noqa: E402
+    background_predict,
+    plot_indiv,
+    plot_loadings,
+    plot_var,
+)
 
 GENERATOR = COMPARISON_DIR / "r_reference" / "generate_plot_fixtures.R"
+RENDERER = COMPARISON_DIR / "r_reference" / "render_plot_figures.R"
 FIXTURES = {
     "linnerud": "linnerud",
     "nutrimouse": "nutrimouse",
@@ -347,12 +353,105 @@ def save_results(metrics: pd.DataFrame, out_dir: Path, make_plots: bool = True) 
     return paths
 
 
+def render_r_figures(out_dir: Path) -> list[Path]:
+    """Render the figures of mixOmics and return their paths."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
+        ["Rscript", "--vanilla", str(RENDERER), str(out_dir)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr)
+    return sorted(out_dir.glob("r_*.png"))
+
+
+def render_python_figures(out_dir: Path) -> list[Path]:
+    """Render the figures of pythomics and return their paths."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    models = build_models("nutrimouse")
+    model = models["plsda"][0]
+    background = background_predict(model, comp_predicted=2, resolution=20)
+    figures = {
+        "r_plot_indiv.png": plot_indiv(
+            model,
+            comp=(1, 2),
+            rep_space="X-variate",
+            ellipse=True,
+            centroid=True,
+            star=True,
+        ),
+        "r_plot_var.png": plot_var(model, comp=(1, 2)),
+        "r_plot_loadings.png": plot_loadings(
+            model, comp=(1, 2), contrib="max", method="mean"
+        ),
+        "r_plot_indiv_background.png": plot_indiv(
+            model,
+            comp=(1, 2),
+            rep_space="X-variate",
+            ellipse=True,
+            centroid=True,
+            background=background,
+        ),
+    }
+    paths = []
+    for name, outcome in figures.items():
+        path = out_dir / name.replace("r_", "py_")
+        outcome.fig.savefig(path, dpi=120, bbox_inches="tight")
+        plt.close(outcome.fig)
+        paths.append(path)
+    return sorted(paths)
+
+
+def side_by_side(r_path: Path, py_path: Path, out_path: Path) -> Path:
+    """Save the figure of R and the one of Python next to each other."""
+    import matplotlib.image as mpimg
+
+    r_image = mpimg.imread(r_path)
+    py_image = mpimg.imread(py_path)
+    height = 6.0
+    r_ratio = r_image.shape[1] / r_image.shape[0]
+    py_ratio = py_image.shape[1] / py_image.shape[0]
+    figure, axes = plt.subplots(
+        1, 2, figsize=(height * (r_ratio + py_ratio), height)
+    )
+    axes[0].imshow(r_image)
+    axes[0].set_title("R (mixOmics)", fontsize=11)
+    axes[1].imshow(py_image)
+    axes[1].set_title("Python (pythomics)", fontsize=11)
+    for axis in axes:
+        axis.axis("off")
+    figure.tight_layout()
+    figure.savefig(out_path, dpi=140, bbox_inches="tight")
+    plt.close(figure)
+    return out_path
+
+
+def compare_figures(out_dir: Path) -> list[Path]:
+    """Render the figures of both sides and save them side by side."""
+    r_dir = out_dir / "r"
+    py_dir = out_dir / "python"
+    r_paths = render_r_figures(r_dir)
+    py_paths = render_python_figures(py_dir)
+    combined = []
+    for r_path in r_paths:
+        py_path = py_dir / r_path.name.replace("r_", "py_")
+        if not py_path.exists():
+            continue
+        target = out_dir / f"{r_path.stem.replace('r_', '')}_side_by_side.png"
+        combined.append(side_by_side(r_path, py_path, target))
+    return combined
+
+
 def run_comparison(out_dir: Path, make_plots: bool = True) -> dict:
     """Run the full comparison and store its artifacts."""
     with tempfile.TemporaryDirectory(prefix="plots_r_vs_python_") as temporary:
         reference = _run_r(Path(temporary))
         metrics = compare(reference)
     paths = save_results(metrics, out_dir, make_plots)
+    if make_plots:
+        paths = paths + compare_figures(out_dir)
     return {"metrics": metrics, "plot_paths": paths}
 
 
