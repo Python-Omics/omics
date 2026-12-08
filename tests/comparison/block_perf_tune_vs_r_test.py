@@ -74,6 +74,25 @@ def live_fixtures(tmp_path_factory):
     }
 
 
+@pytest.fixture(scope="module")
+def live_repeated_fixtures(tmp_path_factory):
+    """Regenerate the fixtures of the repeated assessment."""
+    output = tmp_path_factory.mktemp("block_perf_repeat_live")
+    proc = subprocess.run(
+        ["Rscript", "--vanilla", str(GENERATOR), str(output)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return {
+        name: json.loads(
+            (output / f"block_perf_repeat_{file}.json").read_text(encoding="utf-8")
+        )
+        for name, file in FIXTURES.items()
+    }
+
+
 def _assessment(fixture: dict, dataset: str):
     """Return the assessment of the model of one dataset."""
     from pythomics.datasets import load_breast_tcga, load_nutrimouse
@@ -189,3 +208,137 @@ def test_the_predictions_of_the_assessment_match_live_r(dataset, live_fixtures):
                 assert [str(value) for value in values] == outcome.classes[name][
                     distance
                 ][component], (dataset, name, distance, component)
+
+
+def _repeated_assessment(fixture: dict, dataset: str):
+    """Return the repeated assessment of the model of one dataset."""
+    from pythomics.datasets import load_breast_tcga, load_nutrimouse
+    from pythomics.models.block import block_splsda
+
+    if dataset == "nutrimouse":
+        data = load_nutrimouse()
+        blocks = {
+            "gene": data.gene.iloc[:, :40],
+            "lipid": data.lipid.iloc[:, :20],
+        }
+        classes = data.diet
+        keep = {"gene": [10, 5], "lipid": [5, 3]}
+        design = 1.0
+    else:
+        data = load_breast_tcga()
+        blocks = data.train_blocks
+        classes = data.train_subtype
+        keep = {"mrna": [10, 5], "mirna": [5, 3], "protein": [2, 2]}
+        design = 0.1
+    ncomp = 2
+    model = block_splsda(
+        blocks, Y=classes, ncomp=ncomp, keepX=keep, design=design
+    )
+    repetition = fixture["repetition"]
+    folds = [
+        [np.asarray(fold, dtype=int) for fold in group]
+        for group in repetition["folds"]
+    ]
+    nrepeat = len(folds)
+    n_folds = len(folds[0])
+    values = repetition["initialisation"]
+    initialisations = [
+        [
+            [
+                [np.asarray(vector, dtype=float) for vector in item]
+                for item in values[
+                    (rep * n_folds + fold) * ncomp : (rep * n_folds + fold + 1) * ncomp
+                ]
+            ]
+            for fold in range(n_folds)
+        ]
+        for rep in range(nrepeat)
+    ]
+    return model.perf(
+        folds_list=folds,
+        nrepeat=nrepeat,
+        dist=("all",),
+        initialisations=initialisations,
+    )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_repeated_assessment_matches_live_r(dataset, live_repeated_fixtures):
+    """The repeated assessment matches the live mixOmics object."""
+    fixture = live_repeated_fixtures[dataset]
+
+    outcome = _repeated_assessment(fixture, dataset)
+
+    reference = fixture["repetition"]
+    for name, rows in reference["error_rate"].items():
+        _check(rows, outcome.error_rate[name].to_numpy(), f"{dataset} {name}")
+    for name, rows in reference["error_rate_sd"].items():
+        _check(
+            rows, outcome.error_rate_sd[name].to_numpy(), f"{dataset} {name} sd"
+        )
+    for name, per_distance in reference["error_rate_per_class"].items():
+        for distance, rows in per_distance.items():
+            _check(
+                rows,
+                outcome.error_rate_per_class[name][distance].to_numpy(),
+                f"{dataset} {name} {distance}",
+            )
+    for name, per_distance in reference["error_rate_per_class_sd"].items():
+        for distance, rows in per_distance.items():
+            _check(
+                rows,
+                outcome.error_rate_per_class_sd[name][distance].to_numpy(),
+                f"{dataset} {name} {distance} sd",
+            )
+    _check(
+        reference["averaged_predict_error_rate"],
+        outcome.averaged_predict_error_rate.to_numpy(),
+        f"{dataset} averaged",
+    )
+    _check(
+        reference["averaged_predict_error_rate_sd"],
+        outcome.averaged_predict_error_rate_sd.to_numpy(),
+        f"{dataset} averaged sd",
+    )
+    _check(
+        reference["weighted_predict_error_rate"],
+        outcome.weighted_predict_error_rate.to_numpy(),
+        f"{dataset} weighted",
+    )
+    _check(
+        reference["weighted_predict_error_rate_sd"],
+        outcome.weighted_predict_error_rate_sd.to_numpy(),
+        f"{dataset} weighted sd",
+    )
+    for distance, rows in reference["majority_vote_error_rate"].items():
+        _check(
+            rows,
+            outcome.majority_vote_error_rate[distance].to_numpy(),
+            f"{dataset} majority {distance}",
+        )
+    for distance, rows in reference["majority_vote_error_rate_sd"].items():
+        _check(
+            rows,
+            outcome.majority_vote_error_rate_sd[distance].to_numpy(),
+            f"{dataset} majority sd {distance}",
+        )
+    for distance, rows in reference["weighted_vote_error_rate"].items():
+        _check(
+            rows,
+            outcome.weighted_vote_error_rate[distance].to_numpy(),
+            f"{dataset} weighted {distance}",
+        )
+    for distance, rows in reference["weighted_vote_error_rate_sd"].items():
+        _check(
+            rows,
+            outcome.weighted_vote_error_rate_sd[distance].to_numpy(),
+            f"{dataset} weighted sd {distance}",
+        )
+    for framework, rows in reference["choice_ncomp"].items():
+        computed = outcome.choice_ncomp[framework]
+        assert computed is not None, (dataset, framework)
+        _check(
+            np.asarray(rows, dtype=float).reshape(computed.shape),
+            computed.to_numpy(),
+            f"{dataset} {framework}",
+        )

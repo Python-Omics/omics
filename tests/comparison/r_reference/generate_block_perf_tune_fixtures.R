@@ -49,10 +49,12 @@ data(breast.TCGA, package = "mixOmics")
 
 capture_env <- new.env()
 capture_env$init <- list()
+capture_env$folds <- list()
+NSPACE <- asNamespace("mixOmics")
 
 trace(
   "initialisation_by_svd",
-  where = asNamespace("mixOmics"),
+  where = NSPACE,
   exit = quote({
     capture_env$init[[length(capture_env$init) + 1]] <- lapply(
       loadings.A, function(values) as.numeric(values)
@@ -61,8 +63,26 @@ trace(
   print = FALSE
 )
 
+## The folds that mixOmics draws are captured with a trace of the internal
+## routine that stratifies the samples.
+trace(
+  "stratified.subsampling",
+  where = NSPACE,
+  exit = quote({
+    capture_env$folds[[length(capture_env$folds) + 1]] <- lapply(
+      returnValue()$SAMPLE,
+      function(fold) as.integer(fold) - 1L
+    )
+  }),
+  print = FALSE
+)
+
 reset_init <- function() {
   capture_env$init <- list()
+}
+
+reset_folds <- function() {
+  capture_env$folds <- list()
 }
 
 matrix_to_json <- function(values) {
@@ -271,4 +291,123 @@ write_fixture(
   "block_perf_tune_breastTCGA"
 )
 
-untrace("initialisation_by_svd", where = asNamespace("mixOmics"))
+## ------------------------------------------------------------------ ##
+## The repeated assessment: the folds that mixOmics draws are captured.
+## ------------------------------------------------------------------ ##
+
+NREPEAT <- 3L
+FOLDS <- 5L
+
+## The error rates of the repeated assessment and of their deviation.
+capture_repeated <- function(fit, folds, nrepeat) {
+  reset_init()
+  reset_folds()
+  set.seed(SEED)
+  assessment <- perf(
+    fit,
+    validation = "Mfold", folds = folds, nrepeat = nrepeat,
+    dist = "all", seed = SEED
+  )
+  list(
+    folds = capture_env$folds,
+    initialisation = capture_env$init,
+    error_rate = lapply(assessment$error.rate, matrix_to_json),
+    error_rate_sd = lapply(assessment$error.rate.sd, matrix_to_json),
+    error_rate_per_class = lapply(
+      assessment$error.rate.per.class,
+      function(block) lapply(block, matrix_to_json)
+    ),
+    error_rate_per_class_sd = lapply(
+      assessment$error.rate.per.class.sd,
+      function(block) lapply(block, matrix_to_json)
+    ),
+    averaged_predict_error_rate = matrix_to_json(
+      assessment$AveragedPredict.error.rate
+    ),
+    averaged_predict_error_rate_sd = matrix_to_json(
+      assessment$AveragedPredict.error.rate.sd
+    ),
+    weighted_predict_error_rate = matrix_to_json(
+      assessment$WeightedPredict.error.rate
+    ),
+    weighted_predict_error_rate_sd = matrix_to_json(
+      assessment$WeightedPredict.error.rate.sd
+    ),
+    majority_vote_error_rate = lapply(
+      assessment$MajorityVote.error.rate, matrix_to_json
+    ),
+    majority_vote_error_rate_sd = lapply(
+      assessment$MajorityVote.error.rate.sd, matrix_to_json
+    ),
+    weighted_vote_error_rate = lapply(
+      assessment$WeightedVote.error.rate, matrix_to_json
+    ),
+    weighted_vote_error_rate_sd = lapply(
+      assessment$WeightedVote.error.rate.sd, matrix_to_json
+    ),
+    choice_ncomp = lapply(assessment$choice.ncomp, matrix_to_json)
+  )
+}
+
+repeated_nutri <- capture_repeated(fit_nutri, FOLDS, NREPEAT)
+write_fixture(
+  list(
+    meta = list(
+      r_version = R.version$version.string,
+      mixomics_version = as.character(packageVersion("mixOmics")),
+      mixomics_commit = "b46a71a431d95435da6578ea4652b5e7dec69132",
+      seed = SEED
+    ),
+    blocks = list(
+      gene = list(
+        names = as.character(colnames(nutrimouse$gene[, 1:40])),
+        samples = as.character(rownames(nutrimouse$gene[, 1:40]))
+      ),
+      lipid = list(
+        names = as.character(colnames(nutrimouse$lipid[, 1:20])),
+        samples = as.character(rownames(nutrimouse$lipid[, 1:20]))
+      )
+    ),
+    classes = levels(diet_nutri),
+    folds = FOLDS,
+    nrepeat = NREPEAT,
+    distances = c("max.dist", "centroids.dist", "mahalanobis.dist"),
+    repetition = repeated_nutri
+  ),
+  "block_perf_repeat_nutrimouse"
+)
+
+repeated_tcga <- capture_repeated(fit_tcga, FOLDS, NREPEAT)
+write_fixture(
+  list(
+    meta = list(
+      r_version = R.version$version.string,
+      mixomics_version = as.character(packageVersion("mixOmics")),
+      mixomics_commit = "b46a71a431d95435da6578ea4652b5e7dec69132",
+      seed = SEED
+    ),
+    blocks = list(
+      mrna = list(
+        names = as.character(colnames(breast.TCGA$data.train$mrna)),
+        samples = as.character(rownames(breast.TCGA$data.train$mrna))
+      ),
+      mirna = list(
+        names = as.character(colnames(breast.TCGA$data.train$mirna)),
+        samples = as.character(rownames(breast.TCGA$data.train$mirna))
+      ),
+      protein = list(
+        names = as.character(colnames(breast.TCGA$data.train$protein)),
+        samples = as.character(rownames(breast.TCGA$data.train$protein))
+      )
+    ),
+    classes = levels(subtype_tcga),
+    folds = FOLDS,
+    nrepeat = NREPEAT,
+    distances = c("max.dist", "centroids.dist", "mahalanobis.dist"),
+    repetition = repeated_tcga
+  ),
+  "block_perf_repeat_breastTCGA"
+)
+
+untrace("initialisation_by_svd", where = NSPACE)
+untrace("stratified.subsampling", where = NSPACE)
