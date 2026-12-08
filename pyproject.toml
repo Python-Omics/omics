@@ -42,7 +42,7 @@ viz = [
     "adjustText>=0.8",
 ]
 annot = [
-    "biothings_client[dataframe]>=0.11",
+    "biothings_client[dataframe]>=0.5.1",
     "fpdf2>=2.7",
 ]
 omics = [
