@@ -16,10 +16,11 @@
 #' `initialisation_by_svd`, because mixOmics initialises them with an
 #' approximate singular value decomposition whose sign is randomised.
 #'
-#' The fixtures are not used yet: the comparison of the assessment still
-#' needs the same folds and the same initialisation in the two
-#' implementations.  The script is kept as the reference of the values that
-#' mixOmics returns.
+#' The fixture holds the error rates of every block and of every distance,
+#' the error rate of every class, the error rates of the votes and of the
+#' averaged and of the weighted predictions, the stability of the variables
+#' and the predicted classes, so that the comparison of the assessment is
+#' exact.
 #'
 #' Usage:
 #'   Rscript tests/comparison/r_reference/generate_block_perf_tune_fixtures.R [output_dir]
@@ -80,8 +81,31 @@ write_fixture <- function(payload, name) {
   cat(sprintf("written: %s (%.1f KB)\n", path, file.info(path)$size / 1024))
 }
 
+## The stability of the variables of every block and component.
+capture_features <- function(assessment) {
+  lapply(assessment$features$stable$nrep1, function(block) {
+    lapply(block, function(values) {
+      list(
+        name = as.character(names(values)),
+        count = as.numeric(values)
+      )
+    })
+  })
+}
+
+## The predicted classes of every block and distance.
+capture_classes <- function(assessment) {
+  lapply(assessment$class$nrep1, function(block) {
+    lapply(block, function(values) {
+      lapply(seq_len(ncol(values)), function(component) {
+        as.character(values[, component])
+      })
+    })
+  })
+}
+
+## The error rates of every block, of every class and of the votes.
 capture_error_rates <- function(assessment) {
-  ## The weights of every fold, with the fold, the repetition and the block.
   weights <- assessment$weights
   list(
     weights = list(
@@ -93,10 +117,34 @@ capture_error_rates <- function(assessment) {
       block = as.character(weights$block)
     ),
     ## The stability of the variables of every block and component.
-    features = lapply(assessment$list.features, function(block) {
-      lapply(block, function(values) as.character(values))
+    features = capture_features(assessment),
+    feature_names = names(assessment$features$stable$nrep1),
+    ## The error rate of every block, one matrix per block.
+    error_rate = lapply(assessment$error.rate, matrix_to_json),
+    error_rate_names = names(assessment$error.rate),
+    ## The error rate of every class, one matrix per block and distance.
+    error_rate_per_class = lapply(assessment$error.rate.per.class, function(block) {
+      lapply(block, matrix_to_json)
     }),
-    feature_names = names(assessment$list.features)
+    error_rate_per_class_names = names(assessment$error.rate.per.class),
+    ## The error rate of the averaged and of the weighted prediction.
+    averaged_predict_error_rate = matrix_to_json(
+      assessment$AveragedPredict.error.rate
+    ),
+    weighted_predict_error_rate = matrix_to_json(
+      assessment$WeightedPredict.error.rate
+    ),
+    ## The error rate of the majority and of the weighted vote.
+    majority_vote_error_rate = lapply(
+      assessment$MajorityVote.error.rate, matrix_to_json
+    ),
+    majority_vote_names = names(assessment$MajorityVote.error.rate),
+    weighted_vote_error_rate = lapply(
+      assessment$WeightedVote.error.rate, matrix_to_json
+    ),
+    weighted_vote_names = names(assessment$WeightedVote.error.rate),
+    ## The predicted classes of every block and distance.
+    classes = capture_classes(assessment)
   )
 }
 

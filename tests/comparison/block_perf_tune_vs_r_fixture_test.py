@@ -26,16 +26,17 @@ from pythomics.models.block_assess import perf_block
 
 REFERENCE = Path(__file__).parent / "r_reference"
 ATOL = 1e-6
-# The assessment of the breast.TCGA blocks is not compared yet: the models of
-# its folds do not match the ones of mixOmics, and the cause is still being
-# investigated.  See docs/block.md.
-DATASETS = ("nutrimouse",)
+DATASETS = ("nutrimouse", "breast.TCGA")
+# The name of the fixture of every dataset.
+FIXTURES = {"nutrimouse": "nutrimouse", "breast.TCGA": "breastTCGA"}
 
 
 def _fixture(name: str) -> dict:
     """Return the fixture of one dataset."""
     return json.loads(
-        (REFERENCE / f"block_perf_tune_{name}.json").read_text(encoding="utf-8")
+        (REFERENCE / f"block_perf_tune_{FIXTURES[name]}.json").read_text(
+            encoding="utf-8"
+        )
     )
 
 
@@ -114,8 +115,7 @@ def test_the_weights_of_the_folds_match_r(dataset):
         )
     )
     expected = expected[order]
-    computed = outcome.weights.reset_index().rename(columns={"index": "block"})
-    computed = computed.sort_values(
+    computed = outcome.weights.sort_values(
         ["fold", "rep", "block"], kind="stable"
     )
     computed = computed[["comp1", "comp2"]].to_numpy()
@@ -131,22 +131,123 @@ def test_the_features_of_the_blocks_match_r(dataset):
     outcome = _assessment(fixture, dataset)
 
     names = list(fixture["perf"]["feature_names"])
-    for name, components in zip(names, fixture["perf"]["features"]):
-        for component, values in enumerate(components, start=1):
-            selected = [str(value) for value in values]
+    for name, components in zip(names, fixture["perf"]["features"].values()):
+        for component, values in enumerate(components.values(), start=1):
+            selected = [str(value) for value in values["name"]]
             computed = outcome.features[name][int(component)]
-            assert len(computed) == len(selected), (dataset, name, component)
+            n_folds = len(computed)
             stable = _counts(computed)
-            reference = _counts(selected)
+            reference = dict(zip(selected, values["count"]))
+            # The stability of a variable is the proportion of the folds that
+            # select it.
             for value, count in stable.items():
-                assert count / len(computed) == pytest.approx(
-                    reference.get(value, 0) / len(selected), abs=ATOL
+                assert count / n_folds == pytest.approx(
+                    reference.get(value, 0), abs=ATOL
+                ), (dataset, name, component, value)
+            for value, count in reference.items():
+                assert stable.get(value, 0) / n_folds == pytest.approx(
+                    count, abs=ATOL
                 ), (dataset, name, component, value)
 
 
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_error_rate_of_the_blocks_matches_r(dataset):
+    """The error rate of every block and distance matches the one of R."""
+    fixture = _fixture(dataset)
+
+    outcome = _assessment(fixture, dataset)
+
+    names = list(fixture["perf"]["error_rate_names"])
+    for name, rows in zip(names, fixture["perf"]["error_rate"].values()):
+        expected = np.asarray(rows, dtype=float)
+        computed = outcome.error_rate[name].to_numpy()
+        assert expected.shape == computed.shape, (dataset, name)
+        assert np.max(np.abs(expected - computed)) <= ATOL, (dataset, name)
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_error_rate_of_every_class_matches_r(dataset):
+    """The error rate of every class matches the one of R."""
+    fixture = _fixture(dataset)
+
+    outcome = _assessment(fixture, dataset)
+
+    names = list(fixture["perf"]["error_rate_per_class_names"])
+    for name, per_distance in zip(
+        names, fixture["perf"]["error_rate_per_class"].values()
+    ):
+        for distance, rows in per_distance.items():
+            expected = np.asarray(rows, dtype=float)
+            computed = outcome.error_rate_per_class[name][distance].to_numpy()
+            assert expected.shape == computed.shape, (dataset, name, distance)
+            assert np.max(np.abs(expected - computed)) <= ATOL, (
+                dataset,
+                name,
+                distance,
+            )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_error_rate_of_the_votes_matches_r(dataset):
+    """The error rate of the majority and of the weighted vote matches R."""
+    fixture = _fixture(dataset)
+
+    outcome = _assessment(fixture, dataset)
+
+    majority = fixture["perf"]["majority_vote_error_rate"]
+    for distance, rows in majority.items():
+        expected = np.asarray(rows, dtype=float)
+        computed = outcome.majority_vote_error_rate[distance].to_numpy()
+        assert expected.shape == computed.shape, (dataset, distance)
+        assert np.max(np.abs(expected - computed)) <= ATOL, (dataset, distance)
+    weighted = fixture["perf"]["weighted_vote_error_rate"]
+    for distance, rows in weighted.items():
+        expected = np.asarray(rows, dtype=float)
+        computed = outcome.weighted_vote_error_rate[distance].to_numpy()
+        assert expected.shape == computed.shape, (dataset, distance)
+        assert np.max(np.abs(expected - computed)) <= ATOL, (dataset, distance)
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_error_rate_of_the_predictions_matches_r(dataset):
+    """The error rate of the averaged and of the weighted prediction matches R."""
+    fixture = _fixture(dataset)
+
+    outcome = _assessment(fixture, dataset)
+
+    expected = np.asarray(
+        fixture["perf"]["averaged_predict_error_rate"], dtype=float
+    )
+    computed = outcome.averaged_predict_error_rate.to_numpy()
+    assert expected.shape == computed.shape, dataset
+    assert np.max(np.abs(expected - computed)) <= ATOL, dataset
+    expected = np.asarray(
+        fixture["perf"]["weighted_predict_error_rate"], dtype=float
+    )
+    computed = outcome.weighted_predict_error_rate.to_numpy()
+    assert expected.shape == computed.shape, dataset
+    assert np.max(np.abs(expected - computed)) <= ATOL, dataset
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_predicted_classes_match_r(dataset):
+    """The predicted classes of every block and distance match the ones of R."""
+    fixture = _fixture(dataset)
+
+    outcome = _assessment(fixture, dataset)
+
+    for name, per_distance in fixture["perf"]["classes"].items():
+        for distance, components in per_distance.items():
+            for component, values in enumerate(components):
+                expected = [str(value) for value in values]
+                computed = outcome.classes[name][distance][component]
+                assert expected == computed, (dataset, name, distance, component)
+
+
 def _counts(values) -> dict:
-    """Return how many times every value appears."""
+    """Return how many times every variable is selected by the folds."""
     counts: dict = {}
-    for value in values:
-        counts[str(value)] = counts.get(str(value), 0) + 1
+    for entry in values:
+        for value in entry:
+            counts[str(value)] = counts.get(str(value), 0) + 1
     return counts

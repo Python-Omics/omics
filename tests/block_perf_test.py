@@ -82,6 +82,33 @@ def test_the_error_rate_of_a_wrong_prediction_is_one():
     assert list(per_class) == [1.0, 1.0]
 
 
+def test_the_error_rate_of_a_class_is_the_proportion_of_its_wrong_samples():
+    """The error rate of a class is divided by the number of its samples."""
+    from pythomics.models.block_assess import _error_rates
+
+    truth = np.asarray(["a", "a", "a", "a", "b", "b"], dtype=object)
+    predicted = np.asarray(["a", "a", "b", "b", "b", "b"], dtype=object)
+
+    error, per_class = _error_rates(truth, predicted)
+
+    # Two of the four samples of the class "a" are wrong.
+    assert list(per_class) == [0.5, 0.0]
+    assert error == pytest.approx(2 / 6, abs=ATOL)
+
+
+def test_a_prediction_outside_the_levels_is_an_error():
+    """A prediction that is not a level of the outcome counts as an error."""
+    from pythomics.models.block_assess import _error_rates
+
+    truth = np.asarray(["a", "b"], dtype=object)
+    predicted = np.asarray(["a", "a/b"], dtype=object)
+
+    error, per_class = _error_rates(truth, predicted, ["a", "b"])
+
+    assert error == pytest.approx(0.5, abs=ATOL)
+    assert list(per_class) == [0.0, 1.0]
+
+
 def test_the_error_rate_of_the_votes_is_the_proportion_of_the_wrong_votes():
     """The error rate of a vote ignores the samples without a class."""
     from pythomics.models.block_assess import _vote_error
@@ -94,6 +121,21 @@ def test_the_error_rate_of_the_votes_is_the_proportion_of_the_wrong_votes():
     assert error == pytest.approx(0.5, abs=ATOL)
 
 
+def test_a_vote_without_a_consensus_is_an_error():
+    """A sample without a consensus of the blocks counts as an error."""
+    from pythomics.models.block_assess import _vote_rates_by_class
+
+    truth = np.asarray(["a", "b"], dtype=object)
+    predicted = np.asarray(["a", None], dtype=object)
+
+    rates = _vote_rates_by_class(truth, predicted, ["a", "b"])
+
+    assert rates[2] == pytest.approx(0.5, abs=ATOL)
+    assert rates[0] == pytest.approx(0.0, abs=ATOL)
+    assert rates[1] == pytest.approx(1.0, abs=ATOL)
+    assert rates[3] == pytest.approx(0.5, abs=ATOL)
+
+
 def test_the_weights_of_the_folds_are_stored(model):
     """The weights of every fold of the assessment are stored."""
     outcome = model.perf(folds=3, nrepeat=2, seed=42)
@@ -102,6 +144,7 @@ def test_the_weights_of_the_folds_are_stored(model):
     assert set(outcome.weights.columns) >= {"comp1", "comp2", "fold", "rep"}
     # One row per block, fold and repetition.
     assert len(outcome.weights) == 3 * 2 * 2
+    assert set(outcome.weights["block"]) == {"gene", "lipid"}
 
 
 def test_the_features_of_the_blocks_are_stored(model):
@@ -115,6 +158,68 @@ def test_the_features_of_the_blocks_are_stored(model):
             # One list of variables per fold.
             assert len(selected) == 3
             assert all(isinstance(value, str) for value in selected[0])
+
+
+def test_the_error_rate_of_every_class_is_stored(model):
+    """The error rate of every class of every distance is stored."""
+    outcome = model.perf(folds=3, nrepeat=1, seed=42)
+
+    for name in ("gene", "lipid"):
+        per_distance = outcome.error_rate_per_class[name]
+        assert set(per_distance) == {
+            "max.dist",
+            "centroids.dist",
+            "mahalanobis.dist",
+        }
+        for frame in per_distance.values():
+            # One row per class of the outcome and one column per component.
+            assert list(frame.index) == ["coc", "fish", "lin", "ref", "sun"]
+            assert list(frame.columns) == ["comp1", "comp2"]
+            assert np.all(frame.to_numpy() >= 0)
+            assert np.all(frame.to_numpy() <= 1)
+
+
+def test_the_error_rate_of_the_votes_is_stored(model):
+    """The error rate of the votes of every distance is stored."""
+    outcome = model.perf(folds=3, nrepeat=1, seed=42)
+
+    for votes in (outcome.majority_vote_error_rate, outcome.weighted_vote_error_rate):
+        assert set(votes) == {
+            "max.dist",
+            "centroids.dist",
+            "mahalanobis.dist",
+        }
+        for frame in votes.values():
+            assert list(frame.index) == [
+                "coc",
+                "fish",
+                "lin",
+                "ref",
+                "sun",
+                "Overall.ER",
+                "Overall.BER",
+            ]
+            assert list(frame.columns) == ["comp1", "comp2"]
+
+
+def test_the_error_rate_of_the_predictions_is_stored(model):
+    """The error rate of the averaged and of the weighted prediction is stored."""
+    outcome = model.perf(folds=3, nrepeat=1, seed=42)
+
+    for frame in (
+        outcome.averaged_predict_error_rate,
+        outcome.weighted_predict_error_rate,
+    ):
+        assert list(frame.index) == [
+            "coc",
+            "fish",
+            "lin",
+            "ref",
+            "sun",
+            "Overall.ER",
+            "Overall.BER",
+        ]
+        assert list(frame.columns) == ["comp1", "comp2"]
 
 
 def test_the_same_seed_gives_the_same_result(model):
@@ -143,9 +248,54 @@ def test_the_explicit_folds_are_used(model):
 
     outcome = model.perf(folds_list=[folds], nrepeat=1)
 
-    assert outcome.call["folds"] == 10
+    assert outcome.call["folds"] == 3
     # One row per block and fold.
     assert len(outcome.weights) == 3 * 2
+
+
+def test_the_explicit_folds_are_not_repeated(model):
+    """The explicit folds make the repetition useless, as in mixOmics."""
+    folds = [
+        np.asarray([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        np.asarray(list(range(10, 30))),
+        np.asarray(list(range(30, 40))),
+    ]
+
+    with pytest.warns(UserWarning, match="nrepeat"):
+        outcome = model.perf(folds_list=[folds], nrepeat=3)
+
+    assert outcome.call["nrepeat"] == 1
+
+
+def test_the_distances_keep_the_order_of_mixomics(model):
+    """The distances are computed in the canonical order of mixOmics."""
+    outcome = model.perf(folds=3, nrepeat=1, seed=42, dist=("all",))
+
+    assert outcome.call["dist"] == [
+        "max.dist",
+        "centroids.dist",
+        "mahalanobis.dist",
+    ]
+
+
+def test_the_names_of_the_distances_follow_the_argument(model):
+    """The names of the distances follow the order of the argument.
+
+    The internal routine of mixOmics computes the distances in the canonical
+    order and names them with the order of the argument.
+    """
+    outcome = model.perf(
+        folds=3, nrepeat=1, seed=42, dist=("mahalanobis.dist", "max.dist")
+    )
+
+    assert list(outcome.error_rate["gene"].columns) == [
+        "mahalanobis.dist",
+        "max.dist",
+    ]
+    assert set(outcome.error_rate_per_class["gene"]) == {
+        "mahalanobis.dist",
+        "max.dist",
+    }
 
 
 def test_an_invalid_validation_is_rejected(model):

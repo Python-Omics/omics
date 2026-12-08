@@ -1,0 +1,191 @@
+# This file is part of pythomics, a Python port of mixOmics.
+#
+# pythomics is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Live comparison of the performance assessment of the block models.
+
+The test regenerates the fixtures with the real functions of mixOmics and
+compares the output of ``perf_block`` with the live R objects.  It is marked
+with ``r_oracle`` and is skipped when R or mixOmics is not installed.
+"""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+GENERATOR = (
+    Path(__file__).parent / "r_reference" / "generate_block_perf_tune_fixtures.R"
+)
+FIXTURES = {"nutrimouse": "nutrimouse", "breast.TCGA": "breastTCGA"}
+DATASETS = tuple(FIXTURES)
+ATOL = 1e-6
+
+
+def _r_has_mixomics() -> bool:
+    if shutil.which("Rscript") is None:
+        return False
+    proc = subprocess.run(
+        [
+            "Rscript",
+            "--vanilla",
+            "-e",
+            'suppressPackageStartupMessages(library(mixOmics)); cat("OK")',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode == 0 and "OK" in proc.stdout
+
+
+pytestmark = [
+    pytest.mark.r_oracle,
+    pytest.mark.skipif(
+        not _r_has_mixomics(),
+        reason="R + mixOmics are required for the R/Python parity tests",
+    ),
+]
+
+
+@pytest.fixture(scope="module")
+def live_fixtures(tmp_path_factory):
+    """Regenerate the fixtures with the installed mixOmics."""
+    output = tmp_path_factory.mktemp("block_perf_live")
+    proc = subprocess.run(
+        ["Rscript", "--vanilla", str(GENERATOR), str(output)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return {
+        name: json.loads(
+            (output / f"block_perf_tune_{file}.json").read_text(encoding="utf-8")
+        )
+        for name, file in FIXTURES.items()
+    }
+
+
+def _assessment(fixture: dict, dataset: str):
+    """Return the assessment of the model of one dataset."""
+    from pythomics.datasets import load_breast_tcga, load_nutrimouse
+    from pythomics.models.block import block_splsda
+
+    if dataset == "nutrimouse":
+        data = load_nutrimouse()
+        blocks = {
+            "gene": data.gene.iloc[:, :40],
+            "lipid": data.lipid.iloc[:, :20],
+        }
+        classes = data.diet
+        keep = {"gene": [10, 5], "lipid": [5, 3]}
+        design = 1.0
+    else:
+        data = load_breast_tcga()
+        blocks = data.train_blocks
+        classes = data.train_subtype
+        keep = {"mrna": [10, 5], "mirna": [5, 3], "protein": [2, 2]}
+        design = 0.1
+    ncomp = 2
+    model = block_splsda(
+        blocks, Y=classes, ncomp=ncomp, keepX=keep, design=design
+    )
+    values = fixture["initialisation"]
+    folds = len(fixture["folds"][0])
+    initialisations = [
+        [
+            [
+                [np.asarray(vector, dtype=float) for vector in item]
+                for item in values[fold * ncomp : (fold + 1) * ncomp]
+            ]
+            for fold in range(folds)
+        ]
+        for _ in fixture["folds"]
+    ]
+    fold_list = [
+        [np.asarray(fold, dtype=int) for fold in repetition]
+        for repetition in fixture["folds"]
+    ]
+    return model.perf(
+        folds_list=fold_list,
+        nrepeat=len(fold_list),
+        dist=("all",),
+        initialisations=initialisations,
+    )
+
+
+def _check(values, expected, label):
+    """Check that two arrays of values agree."""
+    expected = np.asarray(expected, dtype=float)
+    values = np.asarray(values, dtype=float)
+    assert expected.shape == values.shape, label
+    assert np.max(np.abs(expected - values)) <= ATOL, label
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_error_rates_of_the_assessment_match_live_r(dataset, live_fixtures):
+    """The error rates of the assessment match the live mixOmics object."""
+    fixture = live_fixtures[dataset]
+
+    outcome = _assessment(fixture, dataset)
+
+    reference = fixture["perf"]
+    for name, rows in zip(
+        reference["error_rate_names"], reference["error_rate"].values()
+    ):
+        _check(outcome.error_rate[name].to_numpy(), rows, f"{dataset} {name}")
+    for name, per_distance in zip(
+        reference["error_rate_per_class_names"],
+        reference["error_rate_per_class"].values(),
+    ):
+        for distance, rows in per_distance.items():
+            _check(
+                outcome.error_rate_per_class[name][distance].to_numpy(),
+                rows,
+                f"{dataset} {name} {distance}",
+            )
+    _check(
+        outcome.averaged_predict_error_rate.to_numpy(),
+        reference["averaged_predict_error_rate"],
+        f"{dataset} averaged",
+    )
+    _check(
+        outcome.weighted_predict_error_rate.to_numpy(),
+        reference["weighted_predict_error_rate"],
+        f"{dataset} weighted",
+    )
+    for distance, rows in reference["majority_vote_error_rate"].items():
+        _check(
+            outcome.majority_vote_error_rate[distance].to_numpy(),
+            rows,
+            f"{dataset} majority {distance}",
+        )
+    for distance, rows in reference["weighted_vote_error_rate"].items():
+        _check(
+            outcome.weighted_vote_error_rate[distance].to_numpy(),
+            rows,
+            f"{dataset} weighted vote {distance}",
+        )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_predictions_of_the_assessment_match_live_r(dataset, live_fixtures):
+    """The predicted classes of the assessment match the live mixOmics object."""
+    fixture = live_fixtures[dataset]
+
+    outcome = _assessment(fixture, dataset)
+
+    for name, per_distance in fixture["perf"]["classes"].items():
+        for distance, components in per_distance.items():
+            for component, values in enumerate(components):
+                assert [str(value) for value in values] == outcome.classes[name][
+                    distance
+                ][component], (dataset, name, distance, component)
