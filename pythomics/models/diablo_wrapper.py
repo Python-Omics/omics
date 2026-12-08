@@ -11,6 +11,7 @@ import pandas as pd
 from .._sklearn_compat import BaseEstimator, TransformerMixin
 import uuid
 import logging
+import warnings
 
 # rpy2 imports (optional: only required when the DIABLO model is actually fitted/used)
 try:
@@ -36,11 +37,26 @@ def _require_rpy2():
 
 
 class DIABLOWrapper(BaseEstimator, TransformerMixin):
+    """Fitted DIABLO model of mixOmics, computed through rpy2.
+
+    .. deprecated::
+        The native block models of ``pythomics`` replace this wrapper:
+        :func:`pythomics.models.block.block_splsda` fits the same model
+        without R.  This class raises a ``DeprecationWarning`` when it is
+        fitted, and it needs ``rpy2`` and a working R installation.
+    """
+
     def __init__(self, n_components=2, design=None, keepX=None):
+        warnings.warn(
+            "DIABLOWrapper is deprecated and needs rpy2 and R; use "
+            "pythomics.models.block.block_splsda for the native block models.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.n_components = n_components
         self.design = design
         self.keepX = keepX
-        
+
         self.X_dict_ = None
         self.Y_ = None
         self.r_model_var_ = f"model_fit_{uuid.uuid4().hex[:8]}"

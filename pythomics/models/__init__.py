@@ -6,6 +6,13 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
+from .block import (
+    BlockResult,
+    block_pls,
+    block_plsda,
+    block_spls,
+    block_splsda,
+)
 from .diablo_wrapper import DIABLOWrapper
 from .rcc import RCCResult, rcc
 from .rcc_utilities import explained_variance
@@ -23,6 +30,7 @@ from .pls_utilities import (
 
 # define the functions exposed when importing the package
 __all__ = [
+    'BlockResult',
     'DIABLOWrapper',
     'RCCResult',
     'rcc',
@@ -34,6 +42,10 @@ __all__ = [
     'spls',
     'plsda',
     'splsda',
+    'block_pls',
+    'block_spls',
+    'block_plsda',
+    'block_splsda',
     'ClassIndicator',
     'NearZeroVarResult',
     'logratio_transfo',
@@ -41,4 +53,3 @@ __all__ = [
     'near_zero_var',
     'unmap',
 ]
-
