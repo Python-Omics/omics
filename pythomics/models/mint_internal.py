@@ -10,9 +10,12 @@ from .mint_helpers import *
 from .mint_helpers import _g
 from .rcc_utilities import explained_variance
 
-"""
-basado en : internal_mint.block.R 
+"""Port of the internal block engine of mixOmics.
 
+The module ports ``mixOmics::internal_mint.block`` and the two iteration
+routines that it uses, ``sparse.mint.block_iteration`` and
+``sparse.rgcca_iteration``.  The MINT models and the native block models
+share this engine.
 """
 
 # --------------------------
@@ -21,18 +24,18 @@ basado en : internal_mint.block.R
 
 @dataclass
 class InternalMintBlockResult:
-    A: list # bloques centrados/escalados (los datos usados realmente)
+    A: list  # the centred and scaled blocks that were used for the fit
     indY: int
     ncomp: list
     mode: str
     variates: list # lista de J arrays (n, ncomp[k])
     loadings: list # lista de J arrays (p_k, ncomp[k])
-    variates_partial: list # lista de J dicts {nivel_estudio: array}, o None si tau no es None
-    loadings_partial: list # lista de J dicts {nivel_estudio: array}, o None si tau no es None
+    variates_partial: list  # one dictionary per block and study, or None when tau is set
+    loadings_partial: list  # one dictionary per block and study, or None when tau is set
     study: np.ndarray
-    crit: list # criterio de convergencia por componente
-    iter: list # iteraciones hasta converger, por componente
-    tau: list # tau usado (o estimado) por componente, o None si tau=None
+    crit: list  # the convergence criterion of every component
+    iter: list  # the number of iterations of every component
+    tau: list  # the tau that was used, or None when tau is None
     design: np.ndarray
     scheme: str
     tol: float
@@ -50,14 +53,16 @@ def _build_tau_matrix(tau, N, J):
     if (is.vector(tau))
         tau = matrix(rep(tau, N), nrow = N, ncol = length(tau), byrow = TRUE)
 
-    si tau es un vector/valor unico, se replica igual para los N
-    componentes. Si ya viene dado componente-por-componente (una lista de
-    longitud N), se usa tal cual.
+    A scalar tau, such as 0.5, is the same value for every block and
+    every component.  A list of length N is used as it is, one value per
+    component.
     """
     if isinstance(tau, str):
         if tau != "optimal":
-            raise ValueError("tau debe ser 'optimal', un vector de largo J, "
-                              "o una lista de longitud N de tales vectores.")
+            raise ValueError(
+                "tau must be 'optimal', a vector of length J, or a list of "
+                "length N of such vectors."
+            )
         return ["optimal"] * N
 
     # scalar tau (e.g. tau=0.5) means the same fixed value for every block and component
@@ -65,18 +70,22 @@ def _build_tau_matrix(tau, N, J):
         return [[float(tau)] * J for _ in range(N)]
 
     tau_list = list(tau)
-    # si el primer elemento es a su vez una lista/array de longitud J (o el string "optimal"),
-    #  asumimos que ya es "por componente"
+    # When the first element is a list of length J, or the string "optimal",
+    # the values are already given per component.
     first = tau_list[0]
     already_per_comp = isinstance(first, str) or hasattr(first, "__len__")
 
     if already_per_comp:
         if len(tau_list) != N:
-            raise ValueError(f"tau por componente debe tener longitud N={N}.")
+            raise ValueError(
+                f"the tau of every component must have length N={N}."
+            )
         return tau_list
     else:
         if len(tau_list) != J:
-            raise ValueError(f"tau debe tener longitud J={J} (uno por bloque).")
+            raise ValueError(
+                f"tau must have length J={J} (one per block)."
+            )
         return [list(tau_list)] * N
 
 
@@ -116,36 +125,45 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
                         normalize_svd_sign=True, handle_missing=False, initialisation=None):
     """
     **notas**
-    - solo one.model=TRUE en R, para el modo multi modelo aun falta tune.mint 
-    - handle_missing enables mixOmics-compatible missing-value handling for the
-      two-block, single-study PLS path.
-    - sin 'all_outputs' extendido (AVE, prop_expl_var, loadings.Astar, mat.c)
-    (all_outputs=True calcula solo AVE_inner por ahora).
+    - R only implements the one-model mode; the multi-model mode still
+      needs the tuning of MINT.
+    - handle_missing enables the mixOmics-compatible handling of the
+      missing values of the two-block, single-study PLS path.
+    - the extended outputs (AVE, prop_expl_var, loadings.Astar and mat.c)
+      are only computed when all_outputs is true.
 
     Param:
-    A: list de np.ndarray, longitud J; bloques de datos (sin centrar, esta funcion los centra por estudio)
-    indY: int o NoneM indice 0-based del bloque "respuesta" (usado por mode="classic"/"regression"
-    en la deflacion, y por init="svd")
-    design: np.ndarray (J, J), opcional; matriz de diseño; por defecto, todos los bloques conectados entre
-    si (1 - identidad)
-    ncomp: list de int, longitud J, opcional; número de componentes a calcular por bloque; por defecto, 1
-    para todos
+    A: list of np.ndarray, length J; the blocks of data (not centred, the
+    function centres them per study)
+    indY: int or None; the 0-based index of the response block (used by
+    the modes "classic" and "regression" in the deflation, and by
+    init="svd")
+    design: np.ndarray (J, J), optional; the design matrix; by default
+        every block is connected to the other ones (1 - identity)
+    ncomp: list of int, length J, optional; the number of components of
+        every block; by default one for all of them
     scheme: {"horst", "factorial", "centroid"}
-    scale: bool; si se escala (además de centrar) cada bloque, por estudio
+    scale: bool; whether every block is scaled (besides centred) per study
     init: {"svd", "svd.single"}
-    tol, max_iter: criterios de convergencia del loop interno
+    tol, max_iter: the convergence criteria of the inner loop
     mode: {"canonical", "classic", "invariant", "regression"}
-    study: array-like, shape (n,), opcional; etiqueta de estudio de cada muestra; por defecto, un único estudio
-    ficticio (equivale a un analisis multibloque estandar, sin MINT)
-    keepA: list de longitud N (=max ncomp), opcional; keepA[comp] es una lista de longitud J (keepX por bloque
-    para ese componente, o None si no hay sparsity en ese bloque)
-    penalty: list de longitud J, opcional; penalizacion L1 continua por bloque (fija a traves de todos los
-    componentes; alternativa a keepA)
+    study: array-like, shape (n,), optional; the study of every sample;
+        by default a single fake study (a standard multi-block analysis,
+        without MINT)
+    keepA: list of length N (=max ncomp), optional; keepA[comp] is a list
+        of length J (the keepX of every block for that component, or
+        None when the block is not sparse)
+    penalty: list of length J, optional; the continuous L1 penalty of
+        every block (the same for all the components; an alternative to
+        keepA)
     all_outputs: bool
-    tau: None, "optimal", vector de largo J, o lista de largo N de tales vectores/"optimal"
-        - None (default): usa sparse_mint_block_iteration (param study)
-        - cualquier otro valor: usa sparse_rgcca_iteration (RGCCA regularizado tipo ridge; el estudio solo afecta el centrado
-          inicial, no la iteracion en si).
+    tau: None, "optimal", a vector of length J, or a list of length N of
+        such vectors or "optimal"
+        - None (the default): sparse_mint_block_iteration is used (with
+          the study)
+        - any other value: sparse_rgcca_iteration is used (the ridge
+          flavour of RGCCA; the study only affects the initial
+          centring, not the iteration itself).
     normalize_svd_sign: bool; True (default) applies pythomics' deterministic
         SVD sign convention. Set to False to match mixOmics/R's LAPACK signs.
 
@@ -168,7 +186,7 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
         study = np.zeros(n, dtype=int)
     study = np.asarray(study)
 
-    # --- centrado (y escalado opcional) por estudio, por bloque ---
+    # --- centring (and the optional scaling) per study, per block ---
     mean_centered = [mean_centering_per_study(a, study, scale) for a in A]
     A = [mc.data for mc in mean_centered]
     levels = mean_centered[0].levels
@@ -293,7 +311,7 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
             else:
                 mat_c[:, comp] = (R[0].T @ t_comp) / (t_comp @ t_comp)
 
-        # deflacion, si no es el ultimo componente
+        # the deflation, when it is not the last component
         if N != 1 and comp != N - 1:
             resdefl, pdefl = defl_select(
                 result.variates_A, R, nncomp=ndefl, nn=comp + 1, nbloc=J,
@@ -321,7 +339,7 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
                         @ (current_loading @ P[k][:, :comp])
                     )
 
-    # recortar cada bloque a su propio ncomp[k]
+    # every block is trimmed to its own number of components
     for k in range(J):
         variates_A[k] = variates_A[k][:, :ncomp[k]]
         loadings_A[k] = loadings_A[k][:, :ncomp[k]]
@@ -409,8 +427,8 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
 class MintIterationResult:
     variates_A: np.ndarray # shape (n, J)
     loadings_A: list # lista de J vectores np.ndarray
-    crit: np.ndarray # criterio de convergencia por iteracion
-    AVE_inner: float # None si all_outputs=False
+    crit: np.ndarray  # the convergence criterion of every iteration
+    AVE_inner: float  # None when all_outputs is false
     loadings_partial_A_comp: list # lista de J dicts {nivel_estudio: vector}
     variates_partial_A_comp: list # lista de J dicts {nivel_estudio: vector}
     iter: int
@@ -420,28 +438,33 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
                                 tol=1e-6, all_outputs=False, misdata=None,
                                 is_na_A=None, ind_NA=None):
     """
-    Algoritmo iterativo tipo NIPALS/SGCCA adaptado para múltiples estudios: 
-    en cada iteracion, el "loading" de cada bloque se calcula como la suma de 
-    las contribuciones de cada estudio por separado
-    (A_split[q][estudio].T @ Z_split[estudio]) 
-    en vez de una sola pasada sobre todos los datos [mint evita que el efecto de 
-    estudio/batch contamine la direccion encontrada].
+    NIPALS/SGCCA style iterative algorithm, adapted to several studies:
+    in every iteration the loading of a block is the sum of the
+    contributions of every study, computed separately
+    (A_split[q][study].T @ Z_split[study]),
+    instead of a single pass over all the data; MINT avoids that the
+    effect of the study or the batch contaminates the direction that is
+    found.
 
     Param:
-    A: list de np.ndarray, longitud J; bloques de datos (residuos actuales, ya centrados por estudio)
-    design: np.ndarray, shape (J, J); matriz de diseno (que bloques estan "conectados"); diagonal debe ser 0
-    study: array-like, shape (n,); etiqueta de estudio de cada muestra
-    loadings_A: list de np.ndarray, longitud J; loadings iniciales (de mint_helpers.py/initialisation_by_svd())
-    keepA: list de (int o None), longitud J, opcional; número de variables a mantener por bloque (sparsity por conteo)
-    penalty: list de (float o None), longitud J, opcional; penalización L1 continua por bloque (alternativa a keepA)
+    A: list of np.ndarray, length J; the blocks of data (the current
+        residuals, already centred per study)
+    design: np.ndarray, shape (J, J); the design matrix (which blocks
+        are connected); the diagonal must be zero
+    study: array-like, shape (n,); the study of every sample
+    loadings_A: list of np.ndarray, length J; the initial loadings (of
+        mint_helpers.py/initialisation_by_svd())
+    keepA: list of (int or None), length J, optional; the number of
+        variables that are kept in every block (the sparsity by count)
+    penalty: list of (float or None), length J, optional; the continuous
+        L1 penalty of every block (an alternative to keepA)
     scheme: {"horst", "factorial", "centroid"}
     max_iter: int
     tol: float
-    all_outputs: bool; si True, calcula AVE_inner
+    all_outputs: bool; when it is true, AVE_inner is computed
 
     Return: MintIterationResult
     """
-
     J = len(A)
     n = A[0].shape[0]
     pjs = [a.shape[1] for a in A]
@@ -466,8 +489,8 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
 
     loadings_partial_A_comp = [dict() for _ in range(J)]
 
-    # inicializacion de variates.A con los loadings iniciales, luego
-    # se normalizan los loadings (en ese orden, igual que R)
+    # the variates are initialised with the initial loadings, and then
+    # the loadings are normalised (in that order, as R does)
     for q in range(J):
         if misdata[q]:
             variates_A[:, q] = _missing_aware_projection(
@@ -493,11 +516,12 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
             else:
                 raise ValueError(f"scheme desconocido: {scheme!r}")
 
-            # --- componente interna ---
+            # --- inner component ---
             z_q = variates_A @ cbycovq
             z_split = study_split(z_q.reshape(-1, 1), study, levels=levels)
 
-            # --- peso externo (loading), sumando la contribución de cada estudio por separado ---
+            # --- outer weight (loading), with the contribution of every
+            # study added separately ---
             temp = np.zeros(pjs[q])
             for m in levels:
                 partial = A_split[q][m].T @ z_split[m].ravel()
@@ -528,7 +552,10 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
         if diff_value < tol or iter_ > max_iter:
             if iter_ > max_iter:
                 import warnings
-                warnings.warn("sparse_mint_block_iteration: no convergio "f"en {max_iter} iteraciones.")
+                warnings.warn(
+                    "sparse_mint_block_iteration: the algorithm did not converge "
+                    f"in {max_iter} iterations."
+                )
             break
 
         loadings_A_old = [l.copy() for l in loadings_A]
@@ -569,8 +596,8 @@ class RgccaIterationResult:
     variates_A: np.ndarray # shape (n, J)
     loadings_A: list # lista de J vectores np.ndarray
     crit: np.ndarray
-    AVE_inner: float # None si all_outputs=False
-    tau: np.ndarray # tau usado (o estimado) por bloque
+    AVE_inner: float  # None when all_outputs is false
+    tau: np.ndarray  # the tau that was used, or estimated, per block
     scheme: str
     iter: int
     keepA: list
@@ -580,35 +607,38 @@ def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.s
                            tol=np.finfo(float).eps, keepA=None, penalty=None, all_outputs=False):
     """
 
-    Variante del motor con regularizacion tau.
+    Variant of the engine with the tau regularisation.
+    **Unlike sparse_mint_block_iteration(), this function does not take
+    the study or the batch into account during the iteration.**
 
-    **A diferencia de sparse_mint_block_iteration(), esta funcion no
-    tiene en cuenta el estudio/batch durante la iteracion**
+    - the blocks with n >= p use the primal formulation (the space of
+      the variables, of size p x p)
+    - the blocks with n < p use the dual formulation (the space of
+      the samples, of size n x n)
 
-    - bloques donde n >= p : Formulacion primal (espacio de variables, tamaño p x p)
-    - bloques donde n < p  : Formulacion DUAL (espacio de muestras, tamaño n x n) 
-
-    ** también asume q no hay nans ** 
-
-    Param:
-    A: list de np.ndarray, longitud J; bloques de datos (residuos actuales, ya centrados por estudio)
+    **it also assumes that there are no missing values**
+    A: list of np.ndarray, length J; the blocks of data (the current
+        residuals, already centred per study)
     design: np.ndarray, shape (J, J);
-    tau: "optimal" o list/array de floats, longitud J; intensidad de regularizacion ridge por bloque 
-    (0 = sin regularizar, 1 = maxima regularizacion hacia la identidad). "optimal" estima cada tau[j]
-    automáticamente via tau_estimate(A[j]).
+    tau: "optimal" or a list or array of floats, length J; the intensity
+        of the ridge regularisation of every block (0 means no
+        regularisation and 1 the strongest regularisation towards the
+        identity).  "optimal" estimates every tau[j] with
+        tau_estimate(A[j]).
     scheme: {"horst", "factorial", "centroid"}
-    init: solo "svd.single" soportado (R)
-    max_iter, tol: criterios de convergencia
-    keepA: list de (int o None), longitud J, opcional
-    penalty: list de (float o None), longitud J, opcional; la precedencia keepA/penalty aqui es la 
-    opuesta a la de sparse_mint_block_iteration(); aqui, si keepA fue provisto (globalmente, no None),
-    tiene prioridad sobre penalty (tal cual R)
+    init: only "svd.single" is supported (as in R)
+    max_iter, tol: the convergence criteria
+    keepA: list of (int or None), length J, optional
+    penalty: list of (float or None), length J, optional; the precedence
+        of keepA and penalty is the opposite of the one of
+        sparse_mint_block_iteration(); here, when keepA was given (and
+        it is not None), it has priority over penalty (as in R)
     all_outputs: bool
 
     Return: RgccaIterationResult
     """
     if init != "svd.single":
-        raise ValueError("init debe ser 'svd.single'.")
+        raise ValueError('init must be "svd.single".')
 
     A = [np.asarray(a, dtype=float) for a in A]
     J = len(A)
@@ -621,7 +651,9 @@ def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.s
 
     if isinstance(tau, str):
         if tau != "optimal":
-            raise ValueError("tau debe ser 'optimal' o un vector numerico de largo J.")
+            raise ValueError(
+                "tau must be 'optimal' or a numeric vector of length J."
+            )
         tau = [tau_estimate(a) for a in A]
     tau = np.asarray(tau, dtype=float)
 
@@ -634,8 +666,8 @@ def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.s
     Minv = [None] * J
     K = [None] * J
 
-    # R hace replace(A[[j]], is.na(A[[j]]), 0) antes de initsvd() para
-    # tolerar NaN en la inicialización (x ahora solo eso)
+    # R replaces the missing values with zero before initsvd(), to
+    # tolerate the missing values of the initialisation (x only does that)
     for j in which_primal:
         loadings_A[j] = initsvd(A[j])
     for j in which_dual:
@@ -643,7 +675,7 @@ def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.s
         K[j] = A[j] @ A[j].T
 
     variates_A = np.zeros((n, J))
-    N_ = n  # tamaño muestral, usado para escalar K[j] en la formulacion dual
+    N_ = n  # the sample size, used to scale K[j] in the dual formulation
 
     for j in range(J):
         if j in which_primal:
@@ -687,10 +719,11 @@ def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.s
                 alpha[j] = norm_factor * raw_alpha
                 loadings_A[j] = A[j].T @ alpha[j]
 
-            # sparse usando keepA / penalty -- lo q se decía arriba, aqui keepA tiene
-            # precedencia sobre penalty (al revés que en sparse_mint_block_iteration()),
-            # y se preserva la norma pre-sparsity
-            # (no se renormaliza a 1, a diferencia de sparse_mint_block_iteration())
+            # the sparsity with keepA or penalty; as described above,
+            # keepA has priority over penalty (the opposite of
+            # sparse_mint_block_iteration()), and the norm before the
+            # sparsity is kept (it is not renormalised to one, unlike
+            # sparse_mint_block_iteration())
             if keepA is not None or penalty is not None:
                 temp_norm = norm2(loadings_A[j])
                 if keepA is not None:
