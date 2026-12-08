@@ -469,3 +469,8 @@ jupyter nbconvert --to notebook --execute --inplace tests/comparison/pca_family_
    `R/ica.par.R`, `R/tune.pca.R` and `R/tune.spca.R`.
 4. A. Hyvärinen and E. Oja, *Independent Component Analysis: Algorithms and
    Applications*.
+5. The independent component routines of mixOmics follow the fastICA
+   reference implementation of A. J. Ahnsorge, T. W. Lee and M. E. Timme
+   (*Fast computation of the independent component analysis*); the Python
+   implementation follows the routines of mixOmics, which are distributed under
+   the same terms as the rest of the package.
