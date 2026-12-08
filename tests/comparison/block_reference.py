@@ -317,4 +317,14 @@ def check_predict(result, reference: dict, label: str) -> list[int]:
                 assert list(computed[key]) == list(labels), (
                     f"{label} vote {distance} {component}"
                 )
+    if reference.get("weighted_vote"):
+        for distance, values in reference["weighted_vote"].items():
+            computed = result["WeightedVote"].get(distance, {})
+            for component, labels in enumerate(values):
+                key = f"comp{component + 1}"
+                if key not in computed:
+                    continue
+                assert list(computed[key]) == list(labels), (
+                    f"{label} weighted vote {distance} {component}"
+                )
     return sorted(set(flips))

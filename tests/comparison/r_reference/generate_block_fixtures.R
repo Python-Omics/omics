@@ -156,6 +156,15 @@ capture_predict <- function(object, newdata) {
           as.character(values[, component])
         })
       })
+    },
+    weighted_vote = if (is.null(prediction$WeightedVote)) {
+      NULL
+    } else {
+      lapply(prediction$WeightedVote, function(values) {
+        lapply(seq_len(ncol(values)), function(component) {
+          as.character(values[, component])
+        })
+      })
     }
   )
 }

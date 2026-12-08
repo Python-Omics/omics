@@ -68,6 +68,21 @@ def l2_norm(x):
     return x / np.sqrt(x @ x)
 
 
+def _g(x, scheme):
+    """Return the transformation of the scheme on the covariances.
+
+    The scheme ``"horst"`` uses the covariances, ``"factorial"`` squares them
+    and ``"centroid"`` uses their absolute value.
+    """
+    if scheme == "horst":
+        return x
+    if scheme == "factorial":
+        return x ** 2
+    if scheme == "centroid":
+        return np.abs(x)
+    raise ValueError(f"unknown scheme: {scheme!r}")
+
+
 def norm2(vec):
     """
     L2 norm, with the same behavior as R: if the norm is 0, returns 0.05.

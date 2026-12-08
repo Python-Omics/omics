@@ -1343,10 +1343,14 @@ def _predict_classes(result: BlockResult, stacked, output, dist, predictors) -> 
         classes[distance] = per_block
     votes = {}
     for distance, per_block in classes.items():
-        table = _majority_vote(per_block, result, levels)
-        votes[distance] = table
+        votes[distance] = _majority_vote(per_block, result, levels)
+    weighted = {}
+    weights = np.asarray(result.weights.to_numpy(), dtype=float).mean(axis=1)
+    for distance, per_block in classes.items():
+        weighted[distance] = _weighted_vote(per_block, weights, levels)
     output["class"] = classes
     output["MajorityVote"] = votes
+    output["WeightedVote"] = weighted
     return output
 
 
@@ -1419,6 +1423,38 @@ def _class_of_block(
             ]
             classes[row, component] = "/".join(winners)
     return classes
+
+
+def _weighted_vote(per_block, weights, levels) -> dict:
+    """Return the weighted vote of the blocks, as R does.
+
+    The blocks that predict the same class are grouped, and the group with the
+    largest total weight wins; the samples with a tie are missing.
+    """
+    if not per_block:
+        return {}
+    names = list(per_block)
+    first = per_block[names[0]]
+    samples, components = first.shape
+    votes = {}
+    for component in range(components):
+        column = []
+        for row in range(samples):
+            groups: dict = {}
+            for index, name in enumerate(names):
+                label = per_block[name][row, component]
+                groups.setdefault(label, []).append(index)
+            totals = {
+                label: sum(weights[index] for index in members)
+                for label, members in groups.items()
+            }
+            best = max(totals.values())
+            winners = [
+                label for label, total in totals.items() if total == best
+            ]
+            column.append(winners[0] if len(winners) == 1 else None)
+        votes[f"comp{component + 1}"] = np.asarray(column, dtype=object)
+    return votes
 
 
 def _majority_vote(per_block, result, levels) -> dict:

@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 from .mint_helpers import *
+from .mint_helpers import _g
 from .rcc_utilities import explained_variance
 
 """
@@ -415,17 +416,6 @@ class MintIterationResult:
     iter: int
 
 
-def _g(x, scheme):
-    if scheme == "horst":
-        return x
-    elif scheme == "factorial":
-        return x ** 2
-    elif scheme == "centroid":
-        return np.abs(x)
-    else:
-        raise ValueError(f"scheme desconocido: {scheme!r}")
-
-
 def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalty=None, scheme="horst", max_iter=100, 
                                 tol=1e-6, all_outputs=False, misdata=None,
                                 is_na_A=None, ind_NA=None):
@@ -584,17 +574,6 @@ class RgccaIterationResult:
     scheme: str
     iter: int
     keepA: list
-
-
-def _g(x, scheme):
-    if scheme == "horst":
-        return x
-    elif scheme == "factorial":
-        return x ** 2
-    elif scheme == "centroid":
-        return np.abs(x)
-    else:
-        raise ValueError(f"scheme desconocido: {scheme!r}")
 
 
 def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.single", max_iter=100, 
