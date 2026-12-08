@@ -202,6 +202,14 @@ spl_folds <- fold_sets_to_json(capture_env$pls_cv)
 
 reset_capture()
 set.seed(SEED)
+perf_liver_spl <- perf(
+  spls(X_liver, Y_liver, ncomp = 2, keepX = c(10, 10), keepY = c(1, 1)),
+  validation = "Mfold", folds = 4, nrepeat = 3, seed = SEED
+)
+liver_spl_folds <- fold_sets_to_json(capture_env$pls_cv)
+
+reset_capture()
+set.seed(SEED)
 tune_spl <- tune.spls(
   X_liver, Y_liver,
   test.keepX = c(10, 20, 30), test.keepY = c(1, 2, 3),
@@ -381,6 +389,11 @@ liver_fixture <- list(
   perf_pls = list(
     folds = liver_folds,
     measures = measures_long(perf_liver$measures)
+  ),
+  perf_spls = list(
+    folds = liver_spl_folds,
+    measures = measures_long(perf_liver_spl$measures),
+    features = features_json(perf_liver_spl$features)
   ),
   tune_spls = list(
     folds = tune_spl_folds,

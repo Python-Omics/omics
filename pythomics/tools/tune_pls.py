@@ -675,7 +675,9 @@ def _criterion_values(model, X, Y, folds, component) -> dict:
         "RSS.upred": float(
             np.sum((u_predicted - observed_y[:, index]) ** 2) / (n_samples - 1)
         ),
-        "Q2.total": float(total[index]),
+        # The total Q2 of every component of the model, as mixOmics stores
+        # it in the table of the candidates.
+        "Q2.total": np.asarray(total, dtype=float),
     }
 
 
@@ -727,6 +729,8 @@ def tune_spls(
     measure: str = "cor",
     mode: str = "regression",
     scale: bool = True,
+    tol: float = 1e-9,
+    max_iter: int = 100,
     **kwargs: Any,
 ) -> TuneSPLSResult:
     """Tune the number of variables and components of an sPLS model.
@@ -764,6 +768,11 @@ def tune_spls(
         Deflation mode of the model.
     scale : bool, default=True
         Whether the columns are scaled.
+    tol : float, default=1e-9
+        Convergence tolerance of the sparse models, as in
+        ``mixOmics::tune.spls``.
+    max_iter : int, default=100
+        Maximum number of iterations of the sparse models.
 
     Returns
     -------
@@ -828,6 +837,8 @@ def tune_spls(
                     keep_y=values_y,
                     mode=mode,
                     scale=scale,
+                    tol=tol,
+                    max_iter=max_iter,
                 )
                 collected = {key: [] for key in (
                     "cor.tpred",
@@ -859,7 +870,10 @@ def tune_spls(
         chosen_x.append(selected["keep_x"])
         chosen_y.append(selected["keep_y"])
         for candidate in candidates:
-            for block, key in (("u", "tpred"), ("t", "upred")):
+            # In mixOmics the 'u' block holds the responses and the 't'
+            # block the predictors, so 'u' reads the measures of the
+            # responses and 't' the measures of the predictors.
+            for block, key in (("u", "upred"), ("t", "tpred")):
                 for criterion in ("cor", "RSS"):
                     values = candidate["values"][f"{criterion}.{key}"]
                     records.append(
@@ -926,10 +940,10 @@ def _select_candidates(candidates, measure, repetitions, mode, component, optimu
     current = optimum
     for candidate in candidates:
         offset = np.linspace(1, 2, repetitions) / 1e6
-        values_u = candidate["values"][f"{measure}.tpred"] + offset
-        values_t = candidate["values"][f"{measure}.upred"] + offset
-        optimum_u = current["values"][f"{measure}.tpred"] + offset
-        optimum_t = current["values"][f"{measure}.upred"] + offset
+        values_u = candidate["values"][f"{measure}.upred"] + offset
+        values_t = candidate["values"][f"{measure}.tpred"] + offset
+        optimum_u = current["values"][f"{measure}.upred"] + offset
+        optimum_t = current["values"][f"{measure}.tpred"] + offset
         improved_u = _improved(optimum_u, values_u, measure, repetitions)
         improved_t = _improved(optimum_t, values_t, measure, repetitions)
         improved = improved_u and improved_t if mode == "canonical" else improved_u

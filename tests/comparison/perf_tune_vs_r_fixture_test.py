@@ -33,9 +33,6 @@ from pythomics.tools.tune_pls import tune_spls, tune_splsda
 
 REFERENCE = Path(__file__).parent / "r_reference"
 ATOL = 1e-6
-# The tolerance of the criterion of the sparse tuning, see the
-# 'Intentional differences' section of docs/perf_tune.md.
-CRITERION_ATOL = 0.2
 
 
 def _load(name: str) -> dict:
@@ -280,11 +277,8 @@ def test_tune_splsda_matches_r_fixture(nutrimouse):
         fixture["error_rate_class"], outcome.error_rate_class.to_numpy()
     ) <= ATOL
     assert (
-        abs(
-            int(fixture["choice_ncomp"]["ncomp"])
-            - int(outcome.choice_ncomp["max.dist"])
-        )
-        <= 1
+        int(fixture["choice_ncomp"]["ncomp"])
+        == int(outcome.choice_ncomp["max.dist"])
     )
 
 
@@ -365,9 +359,7 @@ def test_tune_spls_matches_r_fixture(liver):
     assert list(outcome.choice_keep_y) == [
         int(value) for value in fixture["choice_keep_y"]
     ]
-    # The number of components follows the Q2 criterion of mixOmics, which
-    # depends on the cross-validated predictions of the sparse models.
-    assert abs(int(outcome.choice_ncomp) - int(fixture["choice_ncomp"])) <= 1
+    assert int(outcome.choice_ncomp) == int(fixture["choice_ncomp"])
     expected = pd.DataFrame(fixture["measure_pred"])
     merged = pd.merge(
         expected,
@@ -411,12 +403,9 @@ def test_tune_spls_values_match_r_fixture(liver):
         suffixes=("_r", "_py"),
     )
     assert len(merged) == len(reference)
-    # The criterion of the candidates is compared with a tolerance: the sparse
-    # models select a different variable in the folds where two variables are
-    # nearly tied, which changes the cross-validated predictions slightly.
-    expected = np.sort(merged["mean_r"].to_numpy())
-    actual = np.sort(merged["mean_py"].to_numpy())
-    assert _max_difference(expected, actual) <= CRITERION_ATOL
+    assert _max_difference(
+        merged["mean_r"].to_numpy(), merged["mean_py"].to_numpy()
+    ) <= ATOL
 
 
 def test_missing_values_follow_mixomics(linnerud):

@@ -9,9 +9,9 @@
 """Live comparison of the performance and tuning routines against mixOmics.
 
 The tests call the real functions of mixOmics and compare their output with
-the output of ``pythomics``.  The cross-validation folds are given explicitly
-to both implementations, so that the comparison does not depend on the random
-number generators of R and of NumPy.
+the output of ``pythomics``.  The cross-validation folds are recorded with
+``trace()`` and given to the Python implementation, so that the comparison
+does not depend on the random number generators of R and of NumPy.
 """
 
 import numpy as np
@@ -21,7 +21,7 @@ import pytest
 from pythomics.datasets import load_linnerud, load_liver_toxicity, load_nutrimouse
 from pythomics.models import pls, plsda, spls, splsda
 from pythomics.tools.perf import perf_pls, perf_plsda
-from pythomics.tools.tune_pls import tune_spls, tune_splsda
+from pythomics.tools.tune_pls import tune_pls, tune_plsda, tune_spls, tune_splsda
 
 ATOL = 1e-6
 
@@ -52,6 +52,14 @@ def _assign_frame(ro, R, name, frame):
 def _run(R, lines):
     """Evaluate a list of R statements."""
     R("\n".join(lines))
+
+
+def _fold_list(folds):
+    """Return the R literal of a list of folds."""
+    return "list(" + ", ".join(
+        "c(" + ", ".join(str(int(value) + 1) for value in fold) + ")"
+        for fold in folds
+    ) + ")"
 
 
 def _install_fold_trace(R):
@@ -87,12 +95,30 @@ def _captured_folds(R, count):
         for entry in captured[:count]
     ]
 
-def _fold_list(folds):
-    """Return the R literal of a list of folds."""
-    return "list(" + ", ".join(
-        "c(" + ", ".join(str(int(value) + 1) for value in fold) + ")"
-        for fold in folds
-    ) + ")"
+
+def _as_int_list(R, expression: str) -> list[int]:
+    """Return the integer values of an R vector."""
+    values = R(expression)
+    if isinstance(values, (float, int)):
+        return [int(values)]
+    return [int(float(value)) for value in list(values)]
+
+def _measures(R, name="fit_perf"):
+    """Return the long table of the measures of a performance object."""
+    frames = []
+    for measure in [str(value) for value in R(f"names({name}$measures)")]:
+        values = R(f"{name}$measures[['{measure}']]$values")
+        frames.append(
+            pd.DataFrame(
+                {
+                    "measure": measure,
+                    "feature": [str(value) for value in values.rx2("feature")],
+                    "comp": [str(value) for value in values.rx2("comp")],
+                    "value": np.asarray(values.rx2("value"), dtype=float),
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
 
 
 @pytest.fixture(scope="module")
@@ -147,20 +173,7 @@ def test_perf_pls_matches_mixomics(linnerud, folds):
 
     outcome = perf_pls(pls(X, Y, ncomp=2), folds_list=folds)
 
-    expected = []
-    for name in [str(value) for value in R("names(fit_perf$measures)")]:
-        values = R(f"fit_perf$measures[['{name}']]$values")
-        expected.append(
-            pd.DataFrame(
-                {
-                    "measure": name,
-                    "feature": [str(v) for v in values.rx2("feature")],
-                    "comp": [str(v) for v in values.rx2("comp")],
-                    "value": np.asarray(values.rx2("value"), dtype=float),
-                }
-            )
-        )
-    expected = pd.concat(expected, ignore_index=True)
+    expected = _measures(R)
     merged = pd.merge(
         expected,
         outcome.measures,
@@ -211,6 +224,73 @@ def test_perf_plsda_matches_mixomics(nutrimouse, folds):
 
 
 @pytest.mark.r_oracle
+def test_tune_pls_matches_mixomics(linnerud, folds):
+    """The tuning of a regression model matches the one of mixOmics."""
+    ro, R = _r_runtime()
+    X, Y = linnerud
+    _assign_frame(ro, R, "X", X)
+    _assign_frame(ro, R, "Y", Y)
+    _install_fold_trace(R)
+    _run(
+        R,
+        [
+            "fit_tune <- tune.pls(X, Y, ncomp = 2,",
+            "  validation = 'Mfold', folds = 4, nrepeat = 1)",
+        ],
+    )
+    captured = _captured_folds(R, 1)
+    _remove_fold_trace(R)
+
+    outcome = tune_pls(X, Y, ncomp=2, folds_list=captured[0], nrepeat=1)
+
+    expected = _measures(R, "fit_tune")
+    merged = pd.merge(
+        expected,
+        outcome.measures,
+        on=["measure", "feature", "comp"],
+        how="outer",
+        suffixes=("_r", "_py"),
+    )
+    assert len(merged) == len(expected)
+    difference = np.abs(merged["value_r"] - merged["value_py"])
+    assert np.nanmax(difference.to_numpy()) <= ATOL
+
+
+@pytest.mark.r_oracle
+def test_tune_plsda_matches_mixomics(nutrimouse, folds):
+    """The tuning of a discriminant model matches the one of mixOmics."""
+    ro, R = _r_runtime()
+    X, y = nutrimouse
+    _assign_frame(ro, R, "X", X)
+    R.assign("y", ro.StrVector([str(value) for value in y]))
+    _install_fold_trace(R)
+    _run(
+        R,
+        [
+            "y <- factor(y)",
+            "fit_tune <- tune.plsda(X, y, ncomp = 2,",
+            "  validation = 'Mfold', folds = 4, nrepeat = 1, seed = 42)",
+        ],
+    )
+    captured = _captured_folds(R, 2)
+    _remove_fold_trace(R)
+
+    outcome = tune_plsda(
+        X,
+        y,
+        ncomp=2,
+        folds_list=captured[0],
+    )
+
+    expected = np.asarray(
+        R("as.matrix(fit_tune$error.rate$overall)"), dtype=float
+    )
+    np.testing.assert_allclose(
+        outcome.error_rate.to_numpy(), expected, atol=ATOL, rtol=0
+    )
+
+
+@pytest.mark.r_oracle
 def test_tune_splsda_matches_mixomics(nutrimouse, folds):
     """The variable selection of the sparse tuning matches mixOmics."""
     ro, R = _r_runtime()
@@ -234,23 +314,20 @@ def test_tune_splsda_matches_mixomics(nutrimouse, folds):
         X,
         y,
         ncomp=2,
-        folds_list=captured,
+        # One fold set per component and repetition, as mixOmics draws new
+        # folds for every component of the tuning.
+        folds_list=[[entry] for entry in captured],
         keep_x_grid=[3, 5, 8, 10],
         measure="BER",
         dist="max.dist",
     )
 
-    # The sparse models can select a different variable in the folds where
-    # two variables are nearly tied, so the selection can differ by one step
-    # of the grid; see the 'Intentional differences' section of the docs.
-    expected = [int(value) for value in R("fit_tune$choice.keepX")]
-    actual = list(outcome.choice_keep_x["max.dist"])
-    assert len(actual) == len(expected)
-    for value, reference in zip(actual, expected):
-        assert abs(int(value) - reference) <= 5
+    expected = _as_int_list(R, "fit_tune$choice.keepX")
+    assert list(outcome.choice_keep_x["max.dist"]) == expected
 
 
 @pytest.mark.r_oracle
+@pytest.mark.timing
 def test_tune_spls_matches_mixomics(liver):
     """The joint selection of the sparse tuning matches mixOmics."""
     ro, R = _r_runtime()
@@ -263,10 +340,10 @@ def test_tune_spls_matches_mixomics(liver):
         [
             "fit_tune <- tune.spls(X, Y, test.keepX = c(10, 20),",
             "  test.keepY = c(1, 2), ncomp = 2, validation = 'Mfold',",
-            "  folds = 4, nrepeat = 1)",
+            "  folds = 4, nrepeat = 3)",
         ],
     )
-    captured = _captured_folds(R, 8)
+    captured = _captured_folds(R, 24)
     _remove_fold_trace(R)
 
     outcome = tune_spls(
@@ -274,21 +351,81 @@ def test_tune_spls_matches_mixomics(liver):
         Y,
         ncomp=2,
         folds_list=[
-            [[captured[component * 4 + candidate]] for candidate in range(4)]
+            [
+                [
+                    captured[component * 12 + candidate * 3 + repetition]
+                    for repetition in range(3)
+                ]
+                for candidate in range(4)
+            ]
             for component in range(2)
         ],
         keep_x_grid=[10, 20],
         keep_y_grid=[1, 2],
+        nrepeat=3,
     )
 
-    # The sparse models select a different variable in the folds where two
-    # variables are nearly tied, so the selection can differ by one step of
-    # the grid; see the 'Intentional differences' section of the documentation.
-    expected_x = [int(value) for value in R("fit_tune$choice.keepX")]
-    expected_y = [int(value) for value in R("fit_tune$choice.keepY")]
-    assert len(outcome.choice_keep_x) == len(expected_x)
-    assert len(outcome.choice_keep_y) == len(expected_y)
-    for actual, expected in zip(outcome.choice_keep_x, expected_x):
-        assert abs(int(actual) - expected) <= 10
-    for actual, expected in zip(outcome.choice_keep_y, expected_y):
-        assert abs(int(actual) - expected) <= 1
+    assert list(outcome.choice_keep_x) == _as_int_list(R, "fit_tune$choice.keepX")
+    assert list(outcome.choice_keep_y) == _as_int_list(R, "fit_tune$choice.keepY")
+    assert int(outcome.choice_ncomp) == _as_int_list(R, "fit_tune$choice.ncomp")[0]
+
+
+@pytest.mark.r_oracle
+def test_auroc_matches_mixomics(nutrimouse):
+    """The AUC of a discriminant model matches the one of mixOmics."""
+    ro, R = _r_runtime()
+    X, y = nutrimouse
+    _assign_frame(ro, R, "X", X)
+    R.assign("y", ro.StrVector([str(value) for value in y]))
+    _run(
+        R,
+        [
+            "y <- factor(y)",
+            "fit_model <- plsda(X, y, ncomp = 2)",
+            "fit_auroc <- auroc(fit_model, print = FALSE)",
+        ],
+    )
+
+    outcome = plsda(X, y, ncomp=2).auroc()
+
+    classes = sorted({str(value) for value in y})
+    for component in ("Comp1", "Comp2"):
+        expected = np.asarray(R(f"as.matrix(fit_auroc${component})"), dtype=float)
+        rows = outcome.comp[component]
+        actual = np.asarray(
+            [[rows[name].auc, rows[name].p_value] for name in classes], dtype=float
+        )
+        np.testing.assert_allclose(actual, expected, atol=1e-4, rtol=0)
+
+
+@pytest.mark.r_oracle
+def test_auroc_with_new_data_matches_mixomics(nutrimouse):
+    """The AUC of a new sample matches the one of mixOmics."""
+    ro, R = _r_runtime()
+    X, y = nutrimouse
+    _assign_frame(ro, R, "X", X)
+    R.assign("y", ro.StrVector([str(value) for value in y]))
+    _run(
+        R,
+        [
+            "y <- factor(y)",
+            "fit_model <- plsda(X, y, ncomp = 2)",
+            "newdata <- X[1:10, , drop = FALSE]",
+            "outcome.test <- y[1:10]",
+            "fit_auroc <- auroc(fit_model, newdata = newdata,",
+            "  outcome.test = outcome.test, print = FALSE)",
+        ],
+    )
+
+    outcome = plsda(X, y, ncomp=2).auroc(
+        newdata=X.iloc[:10], outcome_test=y[:10]
+    )
+
+    classes = sorted({str(value) for value in y})
+    for component in ("Comp1", "Comp2"):
+        expected = np.asarray(R(f"as.matrix(fit_auroc${component})"), dtype=float)
+        rows = outcome.comp[component]
+        actual = np.asarray(
+            [[rows[name].auc, rows[name].p_value] for name in classes], dtype=float
+        )
+        np.testing.assert_allclose(actual, expected, atol=1e-4, rtol=0)
