@@ -22,6 +22,7 @@ import matplotlib.pyplot as plt
 import matplotlib.lines as mlines
 import networkx as nx
 import logging
+import warnings
 
 from pythomics.visualizations._utils import get_cross_corr
 
@@ -41,7 +42,14 @@ def plot_network(
 ):
     """
     Generates a correlation network graph from the model
-    
+
+    .. deprecated::
+        Use :func:`pythomics.visualizations.network` instead.  That function
+        reproduces ``mixOmics::network``: the similarity matrix, the list of
+        the edges and their colours are the ones of mixOmics.  This function
+        keeps the relevance network of the models with a scikit-learn-like
+        interface.
+
     Parameters:
     model: pythomics.models object
         trained model
@@ -73,6 +81,14 @@ def plot_network(
     """
     if isinstance(components, int):
         components = (1, components)
+
+    warnings.warn(
+        "plot_network is deprecated and will be removed in a future release; "
+        "use pythomics.visualizations.network, which reproduces the network "
+        "of mixOmics.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
 
     blocks = list(model.names_.keys())
 
