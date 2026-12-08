@@ -196,6 +196,16 @@ class BlockResult:
         """
         return predict_block(self, newdata=newdata, dist=dist, **kwargs)
 
+    def perf(self, **kwargs):
+        """Assess the cross-validated performance of the model.
+
+        Port of ``mixOmics::perf.diablo``: the method builds the assessment
+        of :func:`pythomics.models.block_assess.perf_block` with the model.
+        """
+        from .block_assess import perf_block
+
+        return perf_block(self, **kwargs)
+
     def plot_indiv(self, *args, **kwargs):
         """Draw the sample plot of the model."""
         from pythomics.visualizations.plot_indiv import plot_indiv
@@ -230,22 +240,28 @@ def _as_block(value, name: str) -> tuple[np.ndarray, list[str], list[str]]:
     return values, features, samples
 
 
-def _check_blocks(X) -> tuple[dict, dict, dict]:
-    """Return the blocks of a model, with their names and their samples."""
+def _check_blocks(X) -> tuple[dict, dict, dict, dict]:
+    """Return the blocks of a model, with their names and their samples.
+
+    The original frames are returned as well, so that the rows of a block can
+    be selected without losing the names of its variables.
+    """
     if not isinstance(X, dict) or not X:
         raise ValueError("'X' must be a named list of blocks")
     blocks: dict = {}
+    frames: dict = {}
     features: dict = {}
     samples: dict = {}
     for name, value in X.items():
         values, block_features, block_samples = _as_block(value, name)
         blocks[name] = values
+        frames[name] = value
         features[name] = block_features
         samples[name] = block_samples
     lengths = {len(block) for block in blocks.values()}
     if len(lengths) != 1:
         raise ValueError("Each block of 'X' must have the same number of rows")
-    return blocks, features, samples
+    return blocks, frames, features, samples
 
 
 def _resolve_ind_y(blocks: dict, ind_y) -> int | None:
@@ -433,6 +449,7 @@ def _result(
     samples: dict,
     engine_names: list,
     raw_blocks: dict,
+    frames: dict,
     ind_y: int | None,
     ncomp: dict,
     mode: str,
@@ -512,7 +529,7 @@ def _result(
             else np.ones(values.shape[1])
         )
     return BlockResult(
-        X=blocks,
+        X=frames,
         variates=variates,
         loadings=loadings,
         loadings_star=loadings_star,
@@ -624,7 +641,7 @@ def block_pls(
     ValueError
         If any argument is invalid, with the mixOmics message.
     """
-    blocks, features, samples = _check_blocks(X)
+    blocks, frames, features, samples = _check_blocks(X)
     names = list(blocks)
     if mode not in BLOCK_MODES:
         raise ValueError(
@@ -674,6 +691,7 @@ def block_pls(
         samples,
         list(values),
         values,
+        frames,
         response_index,
         ncomp_values,
         mode,
@@ -760,7 +778,7 @@ def block_spls(
     BlockResult
         The fitted model.
     """
-    blocks, features, samples = _check_blocks(X)
+    blocks, frames, features, samples = _check_blocks(X)
     names = list(blocks)
     if mode not in BLOCK_MODES:
         raise ValueError(
@@ -812,6 +830,7 @@ def block_spls(
         samples,
         list(values),
         values,
+        frames,
         response_index,
         ncomp_values,
         mode,
@@ -858,7 +877,7 @@ def _block_discriminant(
     initialisation=None,
 ):
     """Fit a block discriminant model."""
-    blocks, features, samples = _check_blocks(X)
+    blocks, frames, features, samples = _check_blocks(X)
     names = list(blocks)
     classes = None
     indicator = None
@@ -918,6 +937,7 @@ def _block_discriminant(
         samples,
         list(values),
         values,
+        frames,
         response_index,
         ncomp_values,
         "regression",

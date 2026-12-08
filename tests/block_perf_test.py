@@ -1,0 +1,167 @@
+# This file is part of pythomics, a Python port of mixOmics.
+#
+# pythomics is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Unit tests of the performance assessment of the block models."""
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pythomics.datasets import load_nutrimouse
+from pythomics.models.block import block_plsda
+from pythomics.models.block_assess import perf_block
+
+ATOL = 1e-10
+
+
+@pytest.fixture(scope="module")
+def dataset():
+    """Return the blocks and the classes of the nutrimouse data."""
+    data = load_nutrimouse()
+    blocks = {
+        "gene": data.gene.iloc[:, :40],
+        "lipid": data.lipid.iloc[:, :20],
+    }
+    return blocks, data.diet
+
+
+@pytest.fixture(scope="module")
+def model(dataset):
+    """Return a fitted block PLS-DA model."""
+    blocks, diet = dataset
+    return block_plsda(blocks, Y=diet, ncomp=2, design=1)
+
+
+def test_the_error_rate_is_the_proportion_of_the_wrong_classes(model):
+    """The error rate is the proportion of the samples that are wrong."""
+    outcome = model.perf(folds=3, nrepeat=1, seed=42)
+
+    error_rate = outcome.error_rate["gene"]
+    assert error_rate.shape == (2, 3)
+    assert list(error_rate.columns) == [
+        "max.dist",
+        "centroids.dist",
+        "mahalanobis.dist",
+    ]
+    assert np.all(error_rate.to_numpy() >= 0)
+    assert np.all(error_rate.to_numpy() <= 1)
+
+
+def test_the_error_rate_of_a_perfect_prediction_is_zero():
+    """A model that predicts the classes of every sample has no error."""
+    from pythomics.models.block_assess import _error_rates
+
+    truth = np.asarray(["a", "b", "a", "b"], dtype=object)
+    predicted = np.asarray(["a", "b", "a", "b"], dtype=object)
+
+    error, per_class = _error_rates(truth, predicted)
+
+    assert error == pytest.approx(0.0, abs=ATOL)
+    assert list(per_class) == [0.0, 0.0]
+
+
+def test_the_error_rate_of_a_wrong_prediction_is_one():
+    """A model that predicts the wrong class of every sample has an error of one."""
+    from pythomics.models.block_assess import _error_rates
+
+    truth = np.asarray(["a", "b"], dtype=object)
+    predicted = np.asarray(["b", "a"], dtype=object)
+
+    error, per_class = _error_rates(truth, predicted)
+
+    assert error == pytest.approx(1.0, abs=ATOL)
+    assert list(per_class) == [1.0, 1.0]
+
+
+def test_the_error_rate_of_the_votes_is_the_proportion_of_the_wrong_votes():
+    """The error rate of a vote ignores the samples without a class."""
+    from pythomics.models.block_assess import _vote_error
+
+    truth = np.asarray(["a", "b", "a", "b"], dtype=object)
+    predicted = np.asarray(["a", None, "b", "a"], dtype=object)
+
+    error = _vote_error(truth, predicted)
+
+    assert error == pytest.approx(0.5, abs=ATOL)
+
+
+def test_the_weights_of_the_folds_are_stored(model):
+    """The weights of every fold of the assessment are stored."""
+    outcome = model.perf(folds=3, nrepeat=2, seed=42)
+
+    assert outcome.weights is not None
+    assert set(outcome.weights.columns) >= {"comp1", "comp2", "fold", "rep"}
+    # One row per block, fold and repetition.
+    assert len(outcome.weights) == 3 * 2 * 2
+
+
+def test_the_features_of_the_blocks_are_stored(model):
+    """The variables that are selected in every fold are stored."""
+    outcome = model.perf(folds=3, nrepeat=1, seed=42)
+
+    assert set(outcome.features) == {"gene", "lipid"}
+    for name, components in outcome.features.items():
+        assert set(components) == {1, 2}
+        for selected in components.values():
+            # One list of variables per fold.
+            assert len(selected) == 3
+            assert all(isinstance(value, str) for value in selected[0])
+
+
+def test_the_same_seed_gives_the_same_result(model):
+    """The seed of the folds makes the assessment reproducible."""
+    first = model.perf(folds=3, nrepeat=1, seed=42)
+    second = model.perf(folds=3, nrepeat=1, seed=42)
+
+    pd.testing.assert_frame_equal(first.error_rate["gene"], second.error_rate["gene"])
+
+
+def test_different_seeds_give_different_folds(model):
+    """Two seeds give two different partitions of the samples."""
+    first = model.perf(folds=3, nrepeat=1, seed=42)
+    second = model.perf(folds=3, nrepeat=1, seed=7)
+
+    assert not first.error_rate["gene"].equals(second.error_rate["gene"])
+
+
+def test_the_explicit_folds_are_used(model):
+    """The folds that are given are the ones that are used."""
+    folds = [
+        np.asarray([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        np.asarray(list(range(10, 30))),
+        np.asarray(list(range(30, 40))),
+    ]
+
+    outcome = model.perf(folds_list=[folds], nrepeat=1)
+
+    assert outcome.call["folds"] == 10
+    # One row per block and fold.
+    assert len(outcome.weights) == 3 * 2
+
+
+def test_an_invalid_validation_is_rejected(model):
+    """The validation scheme is checked."""
+    with pytest.raises(ValueError, match="Mfold"):
+        model.perf(validation="unknown")
+
+
+def test_an_invalid_distance_is_rejected(model):
+    """The distances of the prediction are checked."""
+    with pytest.raises(ValueError, match="distances"):
+        model.perf(dist=("unknown",))
+
+
+def test_the_leave_one_out_scheme_uses_one_repetition(model):
+    """The leave-one-out scheme is not repeated."""
+    outcome = model.perf(validation="loo")
+
+    assert outcome.call["nrepeat"] == 1

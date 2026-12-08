@@ -13,6 +13,13 @@ from .block import (
     block_spls,
     block_splsda,
 )
+from .block_assess import (
+    BlockPerfResult,
+    BlockTuneResult,
+    perf_block,
+    tune_block_plsda,
+    tune_block_splsda,
+)
 from .diablo_wrapper import DIABLOWrapper
 from .rcc import RCCResult, rcc
 from .rcc_utilities import explained_variance
@@ -30,7 +37,9 @@ from .pls_utilities import (
 
 # define the functions exposed when importing the package
 __all__ = [
+    'BlockPerfResult',
     'BlockResult',
+    'BlockTuneResult',
     'DIABLOWrapper',
     'RCCResult',
     'rcc',
@@ -46,6 +55,9 @@ __all__ = [
     'block_spls',
     'block_plsda',
     'block_splsda',
+    'perf_block',
+    'tune_block_plsda',
+    'tune_block_splsda',
     'ClassIndicator',
     'NearZeroVarResult',
     'logratio_transfo',
