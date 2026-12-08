@@ -150,4 +150,32 @@ export_dataset("liver.toxicity", c("gene", "clinic", "treatment"))
 export_dataset("diverse.16S", c("data.TSS", "data.raw", "taxonomy", "indiv", "bodysite", "sample"))
 export_dataset("srbct", c("gene", "class"))
 
+#' The DIABLO example of mixOmics is a list of two lists, the training and
+#' the test data, with one matrix per block.  Every block is written in its own
+#' file, with the name of the part and of the block.
+export_breast_tcga <- function() {
+  data("breast.TCGA", package = "mixOmics")
+  object <- get("breast.TCGA")
+  for (part in names(object)) {
+    for (block in names(object[[part]])) {
+      value <- object[[part]][[block]]
+      path <- file.path(
+        output_dir, sprintf("breast.TCGA_%s_%s.csv.gz", part, block)
+      )
+      if (is.data.frame(value)) {
+        write_data_frame(value, path)
+      } else if (is.matrix(value)) {
+        write_matrix(value, path)
+      } else if (is.factor(value)) {
+        write_factor(value, path)
+      } else {
+        stop(sprintf("Unsupported element type for breast.TCGA$%s$%s", part, block))
+      }
+    }
+  }
+  cat("exported breast.TCGA ->", output_dir, "\n")
+}
+
+export_breast_tcga()
+
 cat("done\n")

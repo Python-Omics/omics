@@ -30,9 +30,11 @@ __all__ = [
     "Multidrug",
     "Nutrimouse",
     "Srbct",
+    "load_breast_tcga",
     "load_diverse_16S",
     "load_linnerud",
     "load_liver_toxicity",
+    "load_breast_tcga",
     "load_multidrug",
     "load_nutrimouse",
     "load_srbct",
@@ -158,6 +160,58 @@ class Diverse16S(Dataset):
     indiv: pd.DataFrame
     bodysite: pd.Series
     sample: pd.Series
+
+
+@dataclass
+class BreastTCGA(Dataset):
+    """Multi-omics breast cancer data, the example of DIABLO in mixOmics.
+
+    The training data hold the three blocks of the example, the mRNA, the
+    miRNA and the proteomics, with the subtype of every sample; the test data
+    hold the mRNA and the miRNA blocks.
+
+    Attributes
+    ----------
+    train_mrna : pandas.DataFrame
+        mRNA expression matrix, shape ``(150, 200)``.
+    train_mirna : pandas.DataFrame
+        miRNA expression matrix, shape ``(150, 184)``.
+    train_protein : pandas.DataFrame
+        Proteomics matrix, shape ``(150, 142)``.
+    train_subtype : pandas.Series
+        Subtype factor with levels ``basal``, ``her2``, ``lumA`` and ``lumB``.
+    test_mrna : pandas.DataFrame
+        mRNA expression matrix of the test data, shape ``(70, 200)``.
+    test_mirna : pandas.DataFrame
+        miRNA expression matrix of the test data, shape ``(70, 184)``.
+    test_subtype : pandas.Series
+        Subtype factor of the test data.
+    """
+
+    train_mrna: pd.DataFrame
+    train_mirna: pd.DataFrame
+    train_protein: pd.DataFrame
+    train_subtype: pd.Series
+    test_mrna: pd.DataFrame
+    test_mirna: pd.DataFrame
+    test_subtype: pd.Series
+
+    @property
+    def train_blocks(self) -> dict:
+        """Return the blocks of the training data, keyed by their name."""
+        return {
+            "mrna": self.train_mrna,
+            "mirna": self.train_mirna,
+            "protein": self.train_protein,
+        }
+
+    @property
+    def test_blocks(self) -> dict:
+        """Return the blocks of the test data, keyed by their name."""
+        return {
+            "mrna": self.test_mrna,
+            "mirna": self.test_mirna,
+        }
 
 
 @dataclass
@@ -319,6 +373,31 @@ def load_diverse_16S() -> Diverse16S:
         indiv=_read_data_frame(DATA_DIR / "diverse.16S_indiv.csv.gz"),
         bodysite=_read_factor(DATA_DIR / "diverse.16S_bodysite.csv.gz"),
         sample=_read_numeric_vector(DATA_DIR / "diverse.16S_sample.csv.gz"),
+    )
+
+
+def load_breast_tcga() -> BreastTCGA:
+    """Load the ``breast.TCGA`` dataset, the example of DIABLO.
+
+    Returns
+    -------
+    BreastTCGA
+        The mRNA, miRNA and proteomics blocks of the training data, with the
+        subtype of every sample, and the mRNA and miRNA blocks of the test
+        data.
+    """
+    return BreastTCGA(
+        train_mrna=_read_matrix(DATA_DIR / "breast.TCGA_data.train_mrna.csv.gz"),
+        train_mirna=_read_matrix(DATA_DIR / "breast.TCGA_data.train_mirna.csv.gz"),
+        train_protein=_read_matrix(
+            DATA_DIR / "breast.TCGA_data.train_protein.csv.gz"
+        ),
+        train_subtype=_read_factor(
+            DATA_DIR / "breast.TCGA_data.train_subtype.csv.gz"
+        ),
+        test_mrna=_read_matrix(DATA_DIR / "breast.TCGA_data.test_mrna.csv.gz"),
+        test_mirna=_read_matrix(DATA_DIR / "breast.TCGA_data.test_mirna.csv.gz"),
+        test_subtype=_read_factor(DATA_DIR / "breast.TCGA_data.test_subtype.csv.gz"),
     )
 
 
