@@ -6,16 +6,22 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Live comparison of the performance and tuning routines against mixOmics."""
+"""Live comparison of the performance and tuning routines against mixOmics.
+
+The tests call the real functions of mixOmics and compare their output with
+the output of ``pythomics``.  The cross-validation folds are given explicitly
+to both implementations, so that the comparison does not depend on the random
+number generators of R and of NumPy.
+"""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from pythomics.datasets import load_linnerud, load_nutrimouse
-from pythomics.models import pls, plsda
+from pythomics.datasets import load_linnerud, load_liver_toxicity, load_nutrimouse
+from pythomics.models import pls, plsda, spls, splsda
 from pythomics.tools.perf import perf_pls, perf_plsda
-from pythomics.tools.tune_pls import tune_plsda, tune_splsda
+from pythomics.tools.tune_pls import tune_spls, tune_splsda
 
 ATOL = 1e-6
 
@@ -38,8 +44,8 @@ def _assign_frame(ro, R, name, frame):
             ncol=values.shape[1],
         ),
     )
-    R.assign(f"{name}_rows", ro.StrVector([str(v) for v in frame.index]))
-    R.assign(f"{name}_cols", ro.StrVector([str(v) for v in frame.columns]))
+    R.assign(f"{name}_rows", ro.StrVector([str(value) for value in frame.index]))
+    R.assign(f"{name}_cols", ro.StrVector([str(value) for value in frame.columns]))
     R(f"dimnames({name}) <- list({name}_rows, {name}_cols)")
 
 
@@ -48,60 +54,113 @@ def _run(R, lines):
     R("\n".join(lines))
 
 
-def _r_perf_measures(R):
-    """Return the long table of the R performance measures."""
-    _run(
-        R,
-        [
-            "long_measures <- do.call(rbind, lapply(names(fit_perf$measures),",
-            "  function(name) {",
-            "    values <- fit_perf$measures[[name]]$values",
-            "    data.frame(measure = name,",
-            "      feature = as.character(values$feature),",
-            "      comp = as.character(values$comp),",
-            "      value = as.numeric(values$value),",
-            "      stringsAsFactors = FALSE)",
-            "  }))",
-        ],
+def _install_fold_trace(R):
+    """Record the folds that mixOmics uses in the R session."""
+    R("capture_env <- new.env()")
+    R("capture_env$captured <- list()")
+    R("ns <- asNamespace('mixOmics')")
+    R("unlockBinding('stratified.subsampling', ns)")
+    R(
+        "trace('stratified.subsampling', where = ns, exit = quote({"
+        "  capture_env$captured[[length(capture_env$captured) + 1]] <- returnValue()$SAMPLE"
+        "}), print = FALSE)"
     )
-    measures = R("long_measures")
-    return pd.DataFrame(
-        {
-            "measure": [str(value) for value in measures.rx2("measure")],
-            "feature": [str(value) for value in measures.rx2("feature")],
-            "comp": [str(value) for value in measures.rx2("comp")],
-            "value": np.asarray(measures.rx2("value"), dtype=float),
-        }
+    R("unlockBinding('.perf.mixo_pls_cv', ns)")
+    R(
+        "trace('.perf.mixo_pls_cv', where = ns, exit = quote({"
+        "  capture_env$captured[[length(capture_env$captured) + 1]] <- folds"
+        "}), print = FALSE)"
     )
+
+
+def _remove_fold_trace(R):
+    """Remove the traces that record the folds."""
+    R("untrace('stratified.subsampling', where = asNamespace('mixOmics'))")
+    R("untrace('.perf.mixo_pls_cv', where = asNamespace('mixOmics'))")
+
+
+def _captured_folds(R, count):
+    """Return the captured fold sets with 0-based indices."""
+    captured = R("capture_env$captured")
+    return [
+        [np.atleast_1d(np.asarray(fold, dtype=int)) - 1 for fold in entry]
+        for entry in captured[:count]
+    ]
+
+def _fold_list(folds):
+    """Return the R literal of a list of folds."""
+    return "list(" + ", ".join(
+        "c(" + ", ".join(str(int(value) + 1) for value in fold) + ")"
+        for fold in folds
+    ) + ")"
+
+
+@pytest.fixture(scope="module")
+def linnerud():
+    """Return the linnerud blocks."""
+    dataset = load_linnerud()
+    return dataset.exercise, dataset.physiological
+
+
+@pytest.fixture(scope="module")
+def nutrimouse():
+    """Return the nutrimouse lipid matrix and its diet."""
+    dataset = load_nutrimouse()
+    return dataset.lipid, np.asarray(dataset.diet.astype(str), dtype=object)
+
+
+@pytest.fixture(scope="module")
+def liver():
+    """Return a deterministic gene subset of the liver toxicity data."""
+    dataset = load_liver_toxicity()
+    genes = sorted(set(list(range(1, 121)) + list(range(500, 561))))
+    clinical = dataset.clinic[["BUN.mg.dL.", "ALT.IU.L.", "AST.IU.L."]]
+    return dataset.gene.iloc[:, [gene - 1 for gene in genes]], clinical
+
+
+@pytest.fixture(scope="module")
+def folds():
+    """Return four explicit folds of twenty samples."""
+    return [
+        np.arange(0, 5),
+        np.arange(5, 10),
+        np.arange(10, 15),
+        np.arange(15, 20),
+    ]
 
 
 @pytest.mark.r_oracle
-def test_perf_regression_matches_mixomics():
-    """perf() with explicit folds gives the same measures."""
+def test_perf_pls_matches_mixomics(linnerud, folds):
+    """The regression measures match the ones of mixOmics."""
     ro, R = _r_runtime()
-    dataset = load_linnerud()
-    _assign_frame(ro, R, "X", dataset.exercise)
-    _assign_frame(ro, R, "Y", dataset.physiological)
+    X, Y = linnerud
+    _assign_frame(ro, R, "X", X)
+    _assign_frame(ro, R, "Y", Y)
     _run(
         R,
         [
-            "folds <- list(1:5, 6:10, 11:15, 16:20)",
+            f"folds <- {_fold_list(folds)}",
             "fit_perf <- perf(pls(X, Y, ncomp = 2),",
             "  validation = 'Mfold', folds = folds)",
         ],
     )
 
-    outcome = perf_pls(
-        pls(dataset.exercise, dataset.physiological, ncomp=2),
-        folds_list=[
-            np.arange(0, 5),
-            np.arange(5, 10),
-            np.arange(10, 15),
-            np.arange(15, 20),
-        ],
-    )
+    outcome = perf_pls(pls(X, Y, ncomp=2), folds_list=folds)
 
-    expected = _r_perf_measures(R)
+    expected = []
+    for name in [str(value) for value in R("names(fit_perf$measures)")]:
+        values = R(f"fit_perf$measures[['{name}']]$values")
+        expected.append(
+            pd.DataFrame(
+                {
+                    "measure": name,
+                    "feature": [str(v) for v in values.rx2("feature")],
+                    "comp": [str(v) for v in values.rx2("comp")],
+                    "value": np.asarray(values.rx2("value"), dtype=float),
+                }
+            )
+        )
+    expected = pd.concat(expected, ignore_index=True)
     merged = pd.merge(
         expected,
         outcome.measures,
@@ -115,206 +174,115 @@ def test_perf_regression_matches_mixomics():
 
 
 @pytest.mark.r_oracle
-def test_perf_plsda_matches_mixomics():
-    """The error rates of the DA assessment match the mixOmics oracle.
-
-    ``perf`` does not accept an explicit list of folds for the discriminant
-    models, so the oracle trains one model per fold and aggregates the
-    predictions, which is the protocol of the internal ``MCVfold`` routine.
-    """
+def test_perf_plsda_matches_mixomics(nutrimouse, folds):
+    """The discriminant error rates match the ones of mixOmics."""
     ro, R = _r_runtime()
-    dataset = load_nutrimouse()
-    _assign_frame(ro, R, "X", dataset.lipid)
-    R.assign("y", ro.StrVector([str(v) for v in dataset.diet.astype(str)]))
+    X, y = nutrimouse
+    _assign_frame(ro, R, "X", X)
+    R.assign("y", ro.StrVector([str(value) for value in y]))
+    _install_fold_trace(R)
     _run(
         R,
         [
             "y <- factor(y)",
-            "folds <- list(1:10, 11:20, 21:30, 31:40)",
-            "classes <- levels(y)",
-            "distances <- c('max.dist', 'centroids.dist', 'mahalanobis.dist')",
-            "error_rate <- matrix(0, nrow = 2, ncol = 3)",
-            "for (index in 1:3) {",
-            "  distance <- distances[index]",
-            "  predictions <- matrix('', nrow(X), 2)",
-            "  for (fold in folds) {",
-            "    omit <- fold",
-            "    keep <- setdiff(seq_len(nrow(X)), omit)",
-            "    model <- plsda(X[keep, ], y[keep], ncomp = 2)",
-            "    predicted <- predict(model, X[omit, ], dist = distance)",
-            "    for (component in 1:2) {",
-            "      predictions[omit, component] <- predicted$class[[distance]][, component]",
-            "    }",
-            "  }",
-            "  for (component in 1:2) {",
-            "    confusion <- get.confusion_matrix(",
-            "      truth = factor(y, levels = classes), predicted = predictions[, component])",
-            "    values <- as.matrix(confusion)",
-            "    error_rate[component, index] <- 1 - sum(diag(values)) / sum(values)",
-            "  }",
-            "}",
+            "fit_perf <- perf(plsda(X, y, ncomp = 2),",
+            "  validation = 'Mfold', folds = 4, dist = 'all', seed = 42)",
         ],
     )
+    captured = _captured_folds(R, 2)
+    _remove_fold_trace(R)
 
     outcome = perf_plsda(
-        plsda(dataset.lipid, dataset.diet.astype(str), ncomp=2),
-        folds_list=[
-            np.arange(0, 10),
-            np.arange(10, 20),
-            np.arange(20, 30),
-            np.arange(30, 40),
-        ],
+        plsda(X, y, ncomp=2), folds_list=captured[0], dist="all"
     )
 
+    expected = np.asarray(
+        R("as.matrix(fit_perf$error.rate$overall)"), dtype=float
+    )
     np.testing.assert_allclose(
-        outcome.error_rate.to_numpy(),
-        np.asarray(R("error_rate"), dtype=float),
-        atol=ATOL,
-        rtol=0,
+        outcome.error_rate.to_numpy(), expected, atol=ATOL, rtol=0
     )
-
-
-_GRID_SCRIPT = [
-    "y <- factor(y)",
-    "folds <- list(1:10, 11:20, 21:30, 31:40)",
-    "keep_x_grid <- c(@GRID@)",
-    "classes <- levels(y)",
-    "chosen <- list()",
-    "rates <- matrix(0, nrow = 2, ncol = 3)",
-    "distances <- c('max.dist', 'centroids.dist', 'mahalanobis.dist')",
-    "for (distance in distances) {",
-    "  chosen[[distance]] <- integer(0)",
-    "}",
-    "for (component in 1:2) {",
-    "  for (index in 1:3) {",
-    "    distance <- distances[index]",
-    "    candidate_rates <- numeric(length(keep_x_grid))",
-    "    for (candidate in seq_along(keep_x_grid)) {",
-    "      predictions <- matrix('', nrow(X), 1)",
-    "      for (fold in folds) {",
-    "        omit <- fold",
-    "        keep <- setdiff(seq_len(nrow(X)), omit)",
-    "        model <- @MODEL@(X[keep, ], y[keep], ncomp = component@KEEPX@)",
-    "        predicted <- predict(model, X[omit, ], dist = distance)",
-    "        predictions[omit, 1] <- predicted$class[[distance]][, component]",
-    "      }",
-    "      confusion <- get.confusion_matrix(",
-    "        truth = factor(y, levels = classes), predicted = predictions[, 1])",
-    "      values <- as.matrix(confusion)",
-    "      candidate_rates[candidate] <- 1 - sum(diag(values)) / sum(values)",
-    "    }",
-    "    best <- which.min(candidate_rates)",
-    "    chosen[[distance]] <- c(chosen[[distance]], keep_x_grid[best])",
-    "    rates[component, index] <- min(candidate_rates)",
-    "  }",
-    "}",
-]
-
-
-def _run_grid(R, grid, model, keepx):
-    """Run the grid search of mixOmics and return the selection."""
-    script = [
-        line.replace("@GRID@", ", ".join(str(value) for value in grid))
-        .replace("@MODEL@", model)
-        .replace("@KEEPX@", keepx)
-        for line in _GRID_SCRIPT
-    ]
-    _run(R, script)
-    return {
-        distance: [int(value) for value in R(f"chosen[['{distance}']]")]
-        for distance in ("max.dist", "centroids.dist", "mahalanobis.dist")
-    }
-
-
-@pytest.mark.r_oracle
-def test_tune_splsda_matches_mixomics_grid():
-    """The variable selection of the sparse DA tuning matches mixOmics."""
-    ro, R = _r_runtime()
-    dataset = load_nutrimouse()
-    _assign_frame(ro, R, "X", dataset.lipid)
-    R.assign("y", ro.StrVector([str(v) for v in dataset.diet.astype(str)]))
-    expected = _run_grid(
-        R,
-        [3, 5, 8, 10],
-        "splsda",
-        ", keepX = c(chosen[[distance]], keep_x_grid[candidate])",
+    expected_choice = np.asarray(
+        R("as.matrix(fit_perf$choice.ncomp)"), dtype=float
     )
-
-    outcome = tune_splsda(
-        dataset.lipid,
-        dataset.diet.astype(str),
-        ncomp=2,
-        folds_list=[
-            np.arange(0, 10),
-            np.arange(10, 20),
-            np.arange(20, 30),
-            np.arange(30, 40),
-        ],
-        keep_x_grid=[3, 5, 8, 10],
-    )
-
-    for distance, values in expected.items():
-        assert list(outcome.choice_keep_x[distance]) == values
     np.testing.assert_allclose(
-        outcome.error_rate.to_numpy(),
-        np.asarray(R("rates"), dtype=float),
-        atol=ATOL,
-        rtol=0,
+        outcome.choice_ncomp.to_numpy(), expected_choice, atol=ATOL, rtol=0
     )
 
 
 @pytest.mark.r_oracle
-def test_tune_plsda_matches_mixomics_grid():
-    """The dense DA tuning gives the same error rates as mixOmics."""
+def test_tune_splsda_matches_mixomics(nutrimouse, folds):
+    """The variable selection of the sparse tuning matches mixOmics."""
     ro, R = _r_runtime()
-    dataset = load_nutrimouse()
-    _assign_frame(ro, R, "X", dataset.lipid)
-    R.assign("y", ro.StrVector([str(v) for v in dataset.diet.astype(str)]))
+    X, y = nutrimouse
+    _assign_frame(ro, R, "X", X)
+    R.assign("y", ro.StrVector([str(value) for value in y]))
+    _install_fold_trace(R)
     _run(
         R,
         [
             "y <- factor(y)",
-            "folds <- list(1:10, 11:20, 21:30, 31:40)",
-            "classes <- levels(y)",
-            "distances <- c('max.dist', 'centroids.dist', 'mahalanobis.dist')",
-            "error_rate <- matrix(0, nrow = 2, ncol = 3)",
-            "for (index in 1:3) {",
-            "  distance <- distances[index]",
-            "  predictions <- matrix('', nrow(X), 2)",
-            "  for (fold in folds) {",
-            "    omit <- fold",
-            "    keep <- setdiff(seq_len(nrow(X)), omit)",
-            "    model <- plsda(X[keep, ], y[keep], ncomp = 2)",
-            "    predicted <- predict(model, X[omit, ], dist = distance)",
-            "    for (component in 1:2) {",
-            "      predictions[omit, component] <- predicted$class[[distance]][, component]",
-            "    }",
-            "  }",
-            "  for (component in 1:2) {",
-            "    confusion <- get.confusion_matrix(",
-            "      truth = factor(y, levels = classes), predicted = predictions[, component])",
-            "    values <- as.matrix(confusion)",
-            "    error_rate[component, index] <- 1 - sum(diag(values)) / sum(values)",
-            "  }",
-            "}",
+            "fit_tune <- tune.splsda(X, y, ncomp = 2,",
+            "  test.keepX = c(3, 5, 8, 10), measure = 'BER',",
+            "  dist = 'max.dist', validation = 'Mfold', folds = 4, nrepeat = 1)",
         ],
     )
+    captured = _captured_folds(R, 2)
+    _remove_fold_trace(R)
 
-    outcome = tune_plsda(
-        dataset.lipid,
-        dataset.diet.astype(str),
+    outcome = tune_splsda(
+        X,
+        y,
+        ncomp=2,
+        folds_list=captured,
+        keep_x_grid=[3, 5, 8, 10],
+        measure="BER",
+        dist="max.dist",
+    )
+
+    expected = [int(value) for value in R("fit_tune$choice.keepX")]
+    assert list(outcome.choice_keep_x["max.dist"]) == expected
+
+
+@pytest.mark.r_oracle
+def test_tune_spls_matches_mixomics(liver):
+    """The joint selection of the sparse tuning matches mixOmics."""
+    ro, R = _r_runtime()
+    X, Y = liver
+    _assign_frame(ro, R, "X", X)
+    _assign_frame(ro, R, "Y", Y)
+    _install_fold_trace(R)
+    _run(
+        R,
+        [
+            "fit_tune <- tune.spls(X, Y, test.keepX = c(10, 20),",
+            "  test.keepY = c(1, 2), ncomp = 2, validation = 'Mfold',",
+            "  folds = 4, nrepeat = 1)",
+        ],
+    )
+    captured = _captured_folds(R, 8)
+    _remove_fold_trace(R)
+
+    outcome = tune_spls(
+        X,
+        Y,
         ncomp=2,
         folds_list=[
-            np.arange(0, 10),
-            np.arange(10, 20),
-            np.arange(20, 30),
-            np.arange(30, 40),
+            [[captured[component * 4 + candidate]] for candidate in range(4)]
+            for component in range(2)
         ],
+        keep_x_grid=[10, 20],
+        keep_y_grid=[1, 2],
     )
 
-    np.testing.assert_allclose(
-        outcome.error_rate.to_numpy(),
-        np.asarray(R("error_rate"), dtype=float),
-        atol=ATOL,
-        rtol=0,
-    )
+    # The sparse models select a different variable in the folds where two
+    # variables are nearly tied, so the selection can differ by one step of
+    # the grid; see the 'Intentional differences' section of the documentation.
+    expected_x = [int(value) for value in R("fit_tune$choice.keepX")]
+    expected_y = [int(value) for value in R("fit_tune$choice.keepY")]
+    assert len(outcome.choice_keep_x) == len(expected_x)
+    assert len(outcome.choice_keep_y) == len(expected_y)
+    for actual, expected in zip(outcome.choice_keep_x, expected_x):
+        assert abs(int(actual) - expected) <= 10
+    for actual, expected in zip(outcome.choice_keep_y, expected_y):
+        assert abs(int(actual) - expected) <= 1

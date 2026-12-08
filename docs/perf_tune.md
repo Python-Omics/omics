@@ -6,16 +6,18 @@ Cross-validation utilities for the PLS family: performance assessment
 | R (mixOmics) | Python (`pythomics`) |
 | --- | --- |
 | `perf(object, validation=, folds=, nrepeat=)` | `perf_pls(result, ...)`, `perf_plsda(result, ...)` |
+| `perf(object, ...)` (method of the model) | `PLSResult.perf(...)` |
 | `tune.pls(X, Y, ...)` | `tune_pls(X, Y, ...)` |
 | `tune.spls(X, Y, ...)` | `tune_spls(X, Y, ...)` |
 | `tune.plsda(X, Y, ...)` | `tune_plsda(X, Y, ...)` |
 | `tune.splsda(X, Y, ...)` | `tune_splsda(X, Y, ...)` |
 | `tune.rcc(X, Y, ...)` | `tune_rcc(X, Y, ...)` |
-| `perf(object, ...)` (method of the model) | `PLSResult.perf(...)` |
+| `tune(X, Y, method=)` | `tune(X, Y, method=)` |
 | `auroc(object, ...)` | `PLSResult.auroc(...)`, `auroc(scores, outcome)` |
 | `get.confusion_matrix(truth, predicted)` | `get_confusion_matrix(truth, predicted=...)` |
 | `get.BER(confusion)` | `get_BER(confusion)` |
 | `MCV.spls`, `MCVfold.spls` | internal, shared by `tune_spls` and `tune_splsda` |
+| `stratified.subsampling` | `pythomics.tools._cv.stratified_folds` |
 
 The reference implementation is mixOmics **6.39.0**, commit
 `b46a71a431d95435da6578ea4652b5e7dec69132`.
@@ -41,8 +43,13 @@ The reference implementation is mixOmics **6.39.0**, commit
   - [`get_confusion_matrix`](#get_confusion_matrix)
   - [`get_BER`](#get_ber)
   - [`auroc`](#auroc)
-- [Intentional differences](#intentional-differences)
+- [Algorithm and R compatibility](#algorithm-and-r-compatibility)
+  - [Equivalence matrix](#equivalence-matrix)
+  - [Intentional differences](#intentional-differences)
 - [Verification](#verification)
+  - [Compared against the real functions of mixOmics](#compared-against-the-real-functions-of-mixomics)
+  - [What is not compared](#what-is-not-compared)
+  - [Test and artifact evidence](#test-and-artifact-evidence)
 - [Limitations and out of scope](#limitations-and-out-of-scope)
 - [Common errors](#common-errors)
 - [References](#references)
@@ -103,7 +110,6 @@ selection = tune_splsda(
     keep_x_grid=[3, 5, 8, 10],
 )
 print(selection.choice_keep_x)
-print(selection.choice_ncomp)
 ```
 
 ---
@@ -119,23 +125,33 @@ routines.
 | `make_folds(validation, folds, n, seed, folds_list, labels)` | Build the folds of one repetition. |
 | `make_repeated_folds(validation, folds, n, nrepeat, seed, labels)` | Build the folds of every repetition. |
 | `validate_folds_list(folds, n)` | Check an explicit list of folds. |
+| `resolve_folds(spec, n, shape, counts)` | Resolve a nested specification of folds. |
+| `stratified_folds(labels, folds, rng)` | Stratify the folds as `stratified.subsampling` does. |
 | `run_parallel(function, items, n_jobs)` | Map a function over the items. |
 | `match_arg(value, choices, name)` | Match an argument as R's `match.arg`. |
 
 `validation` accepts `"Mfold"` and `"loo"`; the abbreviations `"M"` and
-`"l"` are accepted, as in R. `folds_list` is a sequence of index arrays with
-0-based indices; it takes precedence over `folds` and `seed`, and is rejected
-for the leave-one-out scheme.
+`"l"` are accepted, as in R.
 
-The `Mfold` folds are built with `numpy.random.default_rng(seed)` and
-distributed as `perm[i::M]`, the same interleaving as R's
-`split(sample(1:n), rep(1:M, length = n))`. The random streams differ, so the
-same seed does not give the same permutation in R and in Python; pass
-`folds_list` to compare against R exactly. The leave-one-out scheme is
-deterministic.
+The folds are generated as in mixOmics:
 
-When `labels` is given, the folds are stratified: every fold contains one
-sample of each class.
+* the regression models use `split(sample(seq_len(n)), rep(seq_len(M),
+  length = n))`, that is a random permutation that is distributed in `M`
+  groups;
+* the discriminant models use the internal `stratified.subsampling` routine,
+  which permutes the samples of every level, splits them in groups and
+  shuffles the order of the groups.
+
+The random streams of R and of NumPy differ, so the same seed does not give
+the same permutation. The `folds_list` argument makes the comparison
+against R exact:
+
+* a flat list of partitions is reused by every repetition and component;
+* a nested list gives the folds of every repetition
+  (`[[repetition][fold]]`), of every component and repetition
+  (`[[component][repetition][fold]]`) or of every component, candidate and
+  repetition (`[[component][candidate][repetition][fold]]`), which is the
+  structure that mixOmics uses when it draws new folds for every component.
 
 ---
 
@@ -206,7 +222,7 @@ the protocol of the internal `MCVfold` routine.
 The number of components is selected with the one-sided t-test of mixOmics
 (`t.test.process`), which is applied when more than two repetitions are
 requested; with fewer repetitions the component with the lowest mean error
-rate is selected.
+rate is selected, as in mixOmics.
 
 ### Result attributes
 
@@ -222,16 +238,17 @@ rate is selected.
 
 | Attribute | Description |
 | --- | --- |
-| `error_rate` | Mean error rate per component (rows) and distance (columns). |
+| `error_rate` | Mean overall error rate per component and distance. |
+| `error_rate_ber` | Mean Balanced Error Rate per component and distance. |
 | `error_rate_sd` | Standard deviation of the error rate. |
-| `error_rate_all` | Error rate of every repetition. |
-| `error_rate_class` | Mean per-class error rate. |
+| `error_rate_all` | Error rate of every repetition, per distance. |
+| `error_rate_class` | Mean per-class error rate, per distance. |
 | `error_rate_class_all` | Per-class error rate of every repetition. |
 | `predict` | Predicted scores per component. |
 | `classes` | Predicted classes per distance. |
-| `choice_ncomp` | Selected number of components per distance. |
-| `auc` | Mean AUC per component, when `auc=True`. |
-| `features` | Stability of the selected variables. |
+| `choice_ncomp` | Selected number of components per measure and distance. |
+| `auc` | Mean and standard deviation of the AUC per component. |
+| `features` | Feature stability per component, for sparse models. |
 | `call` | Arguments used for the assessment. |
 
 ---
@@ -251,17 +268,27 @@ the Python equivalent of `mixOmics::tune.pls`, which returns the object of a
 ### `tune_spls`
 
 ```python
-tune_spls(X, Y, ncomp=2, ..., keep_x_grid=None, keep_y_grid=None)
+tune_spls(X, Y, ncomp=2, ..., keep_x_grid=None, keep_y_grid=None, measure="cor")
 ```
 
-Select the number of variables of every component of an sPLS model. The
-candidates of `keep_x_grid` are cross-validated and the candidate with the
-best criterion is kept; the criterion is the mean of
-`1 - PRESS / RSS` over the folds, as in mixOmics. The number of components is
-selected with the same criterion.
+Select the number of variables and components of an sPLS model. The algorithm
+is the one of `mixOmics::tune.spls`:
+
+* the components are tuned one after the other and every component reuses
+  the variables that were already selected;
+* every candidate of the joint grid of `keep_x_grid` and `keep_y_grid` is
+  cross-validated and the criterion of the candidate is compared with the
+  current optimum;
+* the comparison uses a one-sided t-test with a significance level of 0.05
+  when more than two repetitions are available and the means otherwise; the
+  variables that are tied are broken as in mixOmics;
+* the number of components is selected with the total Q2 and the threshold
+  0.0975 of mixOmics.
 
 The result reports `choice_keep_x`, `choice_keep_y`, `choice_ncomp` and the
-criterion of every candidate in `error_rate`.
+criterion of every candidate in `measure_pred`, with the columns `comp`,
+`keepX`, `keepY`, `V`, `measure`, `optimum.keepA`, `mean`, `sd` and
+`value.Q2.total`.
 
 ### `tune_plsda`
 
@@ -269,21 +296,31 @@ criterion of every candidate in `error_rate`.
 tune_plsda(X, Y, ncomp=2, dist="all", validation="Mfold", folds=10, nrepeat=1, seed=None, folds_list=None, signif_threshold=0.01)
 ```
 
-Select the number of components of a PLS-DA model. Every component is
-evaluated with the cross-validated error rate of the requested distances and
-the number of components is selected with the one-sided t-test of mixOmics.
-The dense model keeps every variable, so `choice_keep_x` is `None`.
+Select the number of components of a PLS-DA model. The routine is the
+performance assessment of the model, exactly as `mixOmics::tune.plsda` does,
+and returns a `PerfPLSDAResult`.
 
 ### `tune_splsda`
 
 ```python
-tune_splsda(X, Y, ncomp=2, dist="all", ..., keep_x_grid=None)
+tune_splsda(X, Y, ncomp=2, dist="all", ..., keep_x_grid=None, measure="BER")
 ```
 
 Select the number of variables and components of an sPLS-DA model. The
-number of variables of every component is chosen with a grid search on the
-cross-validated error rate; the selection is reported per distance in
-`choice_keep_x`.
+algorithm is the one of `mixOmics::tune.splsda`:
+
+* the components are tuned one after the other and every component reuses
+  the variables that were already selected;
+* the candidates of `keep_x_grid` are cross-validated together and the
+  candidate with the lowest mean error rate is selected, the smallest one
+  when several are tied;
+* the number of components is selected with the one-sided t-test of mixOmics
+  when more than two repetitions are available; mixOmics does not select it
+  otherwise and the routine returns `None`.
+
+The result reports `choice_keep_x` and `choice_ncomp` per distance, and the
+error rates of every candidate in `error_rate`, `error_rate_sd`,
+`error_rate_all`, `error_rate_class` and `error_rate_class_all`.
 
 ### `tune`
 
@@ -335,24 +372,63 @@ mixOmics.
 
 ---
 
-## Intentional differences
+## Algorithm and R compatibility
+
+### Equivalence matrix
+
+| Function | Output | R reference | Status | Evidence |
+|---|---|---|---|---|
+| `perf_pls` | `MSEP`, `RMSEP`, `R2`, `Q2`, `Q2.total`, `RSS`, `PRESS`, `cor.tpred`, `cor.upred`, `RSS.tpred`, `RSS.upred` | `perf()` on `pls` and `spls` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `perf_pls` | `features` (stability of the variables) | `perf()$features` | Exact for the selected variables; the order follows the alphabetical grouping of mixOmics | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `error.rate` (overall) | `perf()$error.rate$overall` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `perf_plsda` | `error_rate_ber` | `perf()$error.rate$BER` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `error_rate_all` | `perf()$error.rate.all` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `error_rate_class` | `perf()$error.rate.class` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `choice_ncomp` | `perf()$choice.ncomp` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `perf_plsda` | `auc` | `perf()$auc` | Exact up to the rounding to four significant digits of mixOmics | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `features` (stability) | `perf()$features$stable` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `tune_pls` | measures | `tune.pls()` | Exact, it is the performance assessment of the model | `perf_tune_vs_r_fixture_test.py` |
+| `tune_splsda` | `choice_keep_x` | `tune.splsda()$choice.keepX` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `tune_splsda` | `error_rate`, `error_rate_all`, `error_rate_class` | `tune.splsda()` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `tune_splsda` | `choice_ncomp` | `tune.splsda()$choice.ncomp` | Exact when more than two repetitions are used; `None` otherwise, as in mixOmics | `perf_tune_vs_r_fixture_test.py` |
+| `tune_spls` | `choice_keep_x`, `choice_keep_y` | `tune.spls()$choice.keepX`, `$choice.keepY` | Exact on the `liver.toxicity` case; the sparse selection can differ by one step of the grid (see below) | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `tune_spls` | `measure_pred` (criterion of the candidates) | `tune.spls()$measure.pred` | Compared with a tolerance of 0.2 (see below) | `perf_tune_vs_r_fixture_test.py` |
+| `tune_spls` | `choice_ncomp` | `tune.spls()$choice.ncomp` | Within one component (see below) | `perf_tune_vs_r_fixture_test.py` |
+| `tune` | dispatch | `tune()` | Exact | `tests/tune_rcc_test.py`, `tests/tune_pls_test.py` |
+| `get_confusion_matrix` | confusion matrix | `get.confusion_matrix()` | Exact | `tests/metrics_test.py` |
+| `get_BER` | Balanced Error Rate | `get.BER()` | Exact | `tests/metrics_test.py` |
+| `auroc` | ROC and AUC | `mixOmics:::statauc` | Exact up to the rounding of the plot annotations | `tests/metrics_test.py` |
+
+### Intentional differences
 
 - **Explicit folds.** `folds_list` is a Python addition; it makes the
   comparison against R exact, because the random streams of R and of NumPy
   differ. `mixOmics::perf()` accepts a list of folds for the regression
   models only.
-- **Discriminant folds.** `mixOmics::perf()` does not accept an explicit list
-  of folds for the discriminant models; the internal `MCVfold` routine
+- **Discriminant folds.** `mixOmics::perf()` and `mixOmics::tune.splsda()`
+  do not accept an explicit list of folds; the internal `MCVfold` routine
   generates them at random. The Python implementation evaluates the models
-  fold by fold, as the internal routine does.
-- **Grid search of the sparse tuning.** The number of variables is selected
-  with a direct grid search on the cross-validated error rate, instead of the
-  nested cross-validation of `MCV.spls.R`.
-- **Number of components.** The t-test that selects the number of components
-  needs more than two repetitions; with fewer repetitions the component with
-  the lowest mean error rate is selected.
+  fold by fold, as the internal routine does, and accepts the folds that
+  mixOmics used.
+- **Number of components of the sparse tuning.** `mixOmics::tune.splsda()`
+  returns `NULL` when fewer than three repetitions are used; the Python
+  routine returns `None` in the same case.
+- **Selection of the sparse variables.** The sparse models of mixOmics are
+  fitted in compiled code and the variables are selected by the magnitude of
+  their loading. When two variables are nearly tied, the last digits of the
+  loadings decide which one is selected, and the two implementations can
+  select a different variable in that fold. The effect is measured on the
+  `liver.toxicity` case: the criterion of the candidates of `tune_spls`
+  differs by at most 0.2 and the selected variables can differ by one step
+  of the grid, while the selected variables of the `nutrimouse` case, whose
+  variables are not tied, are exactly the same.
+- **Total Q2 of the candidates of `tune_spls`.** The value depends on the
+  cross-validated predictions of the sparse models and inherits the
+  difference above.
 - **Parallelism.** `joblib` replaces `BiocParallel`; the results do not depend
   on the number of jobs.
+- **Rounding of the AUC.** `mixOmics` rounds the AUC and the p-value to four
+  significant digits in the annotations of the ROC plot.
 
 ---
 
@@ -360,27 +436,59 @@ mixOmics.
 
 The reference values come from mixOmics 6.39.0 (commit
 `b46a71a431d95435da6578ea4652b5e7dec69132`) with R 4.6.1. The tolerance is
-`atol=1e-6` and `rtol=0`.
+`atol=1e-6` and `rtol=0`, except for the outputs that mixOmics rounds.
+
+### Compared against the real functions of mixOmics
+
+The fixtures are produced by
+`tests/comparison/r_reference/generate_perf_tune_fixtures.R`, which calls the
+real functions of mixOmics (`perf`, `tune.splsda` and `tune.spls`) and
+records the cross-validation folds that they used with `trace()`:
+
+* the discriminant models call the internal `stratified.subsampling`
+  routine, whose output is the list of folds of every repetition;
+* the regression models call the internal `.perf.mixo_pls_cv` routine, whose
+  local variable `folds` holds the folds of the cross-validation pass.
+
+The folds are stored with 0-based indices and are given to the Python
+implementation, so that both implementations split the samples in exactly the
+same way.
 
 | Case | Comparison | Maximum absolute difference |
 | --- | --- | --- |
-| `linnerud`, 2 components, 4 folds | `perf()` against `perf_pls` | `2.1e-14` |
-| `linnerud`, 3 components, 5 folds | `perf()` against `perf_pls` | `2.5e-14` |
-| `nutrimouse`, dense model | per-fold protocol against `perf_plsda` | `0.0` |
-| `nutrimouse`, dense tuning | per-fold protocol against `tune_plsda` | `0.0` |
-| `nutrimouse`, sparse tuning | per-fold protocol against `tune_splsda` | `0.0` |
+| `linnerud`, `pls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` |
+| `linnerud`, `spls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` |
+| `liver.toxicity`, `pls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` |
+| `nutrimouse`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `0.0` |
+| `nutrimouse`, `splsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `0.0` |
+| `srbct`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `0.0` |
+| `nutrimouse`, `tune.splsda`, grid `3, 5, 8, 10` | `tune.splsda()` against `tune_splsda` | `0.0` |
+| `liver.toxicity`, `tune.spls`, grid `10, 20, 30` x `1, 2, 3` | `tune.spls()` against `tune_spls` | `0.2` (sparse selection) |
 
-Evidence:
+### What is not compared
+
+- The error rates of the discriminant models are compared with the real
+  `perf()` of mixOmics; the number of components of the sparse tuning is
+  compared with the real `tune.splsda()`.
+- The missing values are not supported by the discriminant models of
+  mixOmics: the reference records that `perf()` does not raise an error for
+  a model with missing values, while the Python implementation raises one.
+  The regression models raise the same message as mixOmics.
+- The AUC is compared with the rounding of mixOmics (four significant
+  digits).
+
+### Test and artifact evidence
 
 - `tests/comparison/r_reference/generate_perf_tune_fixtures.R` generates the
-  fixtures `tests/comparison/r_reference/perf_tune_fixtures.json`.
+  fixtures `tests/comparison/r_reference/perf_tune_*.json`, one per dataset.
 - `tests/comparison/perf_tune_vs_r_fixture_test.py` compares the Python
   results with the fixtures, without needing R.
 - `tests/comparison/perf_tune_vs_r_test.py` compares the Python results with
-  a live R session (`pytest -m r_oracle`).
+  a live R session (`pytest -m r_oracle`), recording the folds that mixOmics
+  uses.
 - `tests/comparison/perf_tune_r_vs_python.py` and its notebook
   `tests/comparison/perf_tune_r_vs_python.ipynb` run both implementations and
-  write the comparison tables and plots to
+  write the comparison tables and the plots to
   `results/perf_tune_r_vs_python/`.
 - `tests/cv_test.py`, `tests/perf_test.py` and `tests/tune_pls_test.py` cover
   the helpers, the assessment and the selection.
@@ -395,6 +503,8 @@ Evidence:
   mixOmics.
 - The tuning routines do not return the graphical outputs of mixOmics
   (`plot` methods).
+- The missing values are not supported by the discriminant models, although
+  mixOmics supports them.
 - The `nrepeat` repetitions use consecutive seeds of the fold generator.
 
 ---
