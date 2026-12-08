@@ -430,6 +430,7 @@ def _fit_fold(
     initialisations,
     repetition: int,
     fold_index: int,
+    component: int = 1,
 ) -> BlockResult:
     """Fit the block model of one fold of the assessment."""
     blocks = {
@@ -440,6 +441,8 @@ def _fit_fold(
     keep = result.keep_x
     initialisation = None
     if initialisations is not None:
+        # The initialisation holds one entry per component, and every entry
+        # holds the loadings of every block.
         initialisation = initialisations[repetition][fold_index]
     return block_splsda(
         blocks,
@@ -693,9 +696,7 @@ def tune_block_plsda(
                 train = np.setdiff1d(np.arange(n_samples), omitted)
                 initialisation = None
                 if initialisations is not None:
-                    initialisation = initialisations[repetition][fold_index][
-                        component - 1
-                    ]
+                    initialisation = initialisations[repetition][fold_index]
                 for index, candidate in enumerate(candidates):
                     keep = {
                         name: chosen[name] + [candidate[name]] for name in blocks

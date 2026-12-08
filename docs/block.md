@@ -459,13 +459,21 @@ the structure of R: the folds are stratified by class, every fold fits a block
 PLS-DA model on the training rows, and the error rates of the predictions and
 of the votes are computed.
 
-The comparison against R is still pending, and the reason is known: mixOmics
+The comparison against R is still pending. The reason is known: mixOmics
 initialises the loadings of every model that is fitted inside the
 cross-validation with an approximate singular value decomposition whose sign
 is randomised, so the reference needs the initialisation of every fit, of
-every fold, of every repetition and of every candidate. The fixtures have to
-capture them with a trace of `initialisation_by_svd`, exactly like the
-fixtures of the block models capture the initialisation of the full model.
+every fold, of every repetition and of every candidate. The generator
+`tests/comparison/r_reference/generate_block_perf_tune_fixtures.R` captures
+those initialisations with a trace of `initialisation_by_svd`, and the
+`initialisation` argument of the two functions receives them; the remaining
+difference comes from the way the folds and the models of every fold are
+built, which still has to be aligned.
+
+The unit tests of `tests/block_perf_test.py` and `tests/block_tune_test.py`
+check the parts that do not depend on R: the error rate of a prediction, of a
+vote and of a class, the number of the variables that are selected, the
+reproducibility with a seed and the validation of the arguments.
 
 ### Sign differences
 
@@ -481,8 +489,8 @@ aligned values agree up to `1e-14`.
 The following features of mixOmics are not implemented yet:
 
 - the comparison against R of the performance assessment (`perf.diablo`) and
-  of the model selection (`tune.block.plsda`), which needs the
-  initialisation of every fit of the cross-validation;
+  of the model selection (`tune.block.plsda`), which needs the same folds and
+  the same initialisation in the two implementations;
 - the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
   the sample, variable and loading plots of the blocks), which are the
   subject of the session after that;
