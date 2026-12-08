@@ -198,6 +198,18 @@ class RCCResult:
     def plotLoadings(self, **kwargs):
         return self.plot_loadings(**kwargs)
 
+    def network(self, **kwargs):
+        """Draw the network of the variables, analogous to R `network`."""
+        from pythomics.visualizations.network import network
+
+        return network(self, **kwargs)
+
+    def plot_arrow(self, **kwargs):
+        """Draw the arrows between the blocks, analogous to R `plotArrow`."""
+        from pythomics.visualizations.plot_arrow import plot_arrow
+
+        return plot_arrow(self, **kwargs)
+
     def cim(self, **kwargs):
         """Clustered image map analogous to R `cim.rcc`."""
         return cim_rcc(self, **kwargs)
