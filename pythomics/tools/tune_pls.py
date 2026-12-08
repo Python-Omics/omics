@@ -107,6 +107,12 @@ class TunePLSResult:
             "call": dict(self.call),
         }
 
+    def plot(self, **kwargs):
+        """Draw the error rates of the candidates, as ``plot`` does in mixOmics."""
+        from pythomics.visualizations.plot_tune import plot_tune
+
+        return plot_tune(self, **kwargs)
+
 
 @dataclass
 class TuneSPLSResult:
@@ -153,6 +159,12 @@ class TuneSPLSResult:
             "measure_pred": self.measure_pred,
             "call": dict(self.call),
         }
+
+    def plot(self, **kwargs):
+        """Draw the criterion of the candidates, as ``plot`` does in mixOmics."""
+        from pythomics.visualizations.plot_tune import plot_tune
+
+        return plot_tune(self, **kwargs)
 
 
 def _validated_matrix(values, name: str) -> np.ndarray:
