@@ -93,6 +93,25 @@ def live_repeated_fixtures(tmp_path_factory):
     }
 
 
+@pytest.fixture(scope="module")
+def live_tune_fixtures(tmp_path_factory):
+    """Regenerate the fixtures of the selection of the number of variables."""
+    output = tmp_path_factory.mktemp("block_tune_live")
+    proc = subprocess.run(
+        ["Rscript", "--vanilla", str(GENERATOR), str(output)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return {
+        name: json.loads(
+            (output / f"block_tune_{file}.json").read_text(encoding="utf-8")
+        )
+        for name, file in FIXTURES.items()
+    }
+
+
 def _assessment(fixture: dict, dataset: str):
     """Return the assessment of the model of one dataset."""
     from pythomics.datasets import load_breast_tcga, load_nutrimouse
@@ -342,3 +361,118 @@ def test_the_repeated_assessment_matches_live_r(dataset, live_repeated_fixtures)
             computed.to_numpy(),
             f"{dataset} {framework}",
         )
+
+
+def _tune_selection(fixture: dict, dataset: str, variant: str):
+    """Return the selection of the number of variables of one dataset."""
+    from pythomics.datasets import load_breast_tcga, load_nutrimouse
+    from pythomics.models.block_assess import tune_block_plsda
+
+    if dataset == "nutrimouse":
+        data = load_nutrimouse()
+        blocks = {
+            "gene": data.gene.iloc[:, :40],
+            "lipid": data.lipid.iloc[:, :20],
+        }
+        classes = data.diet
+    else:
+        data = load_breast_tcga()
+        blocks = {
+            name: data.train_blocks[name].iloc[:, :60]
+            for name in ("mrna", "mirna", "protein")
+        }
+        classes = data.train_subtype
+    ncomp = fixture["ncomp"]
+    nrepeat = fixture["nrepeat"]
+    reference = fixture["variants"][variant]
+    n_folds = len(reference["folds"][0])
+    values = reference["initialisation"]
+    initialisations = []
+    base = 0
+    for component in range(1, ncomp + 1):
+        level = []
+        for repetition in range(nrepeat):
+            folds = []
+            for fold in range(n_folds):
+                start = base + (repetition * n_folds + fold) * component
+                folds.append(
+                    [
+                        [np.asarray(vector, dtype=float) for vector in item]
+                        for item in values[start : start + component]
+                    ]
+                )
+            level.append(folds)
+        initialisations.append(level)
+        base += nrepeat * n_folds * component
+    folds_list = [
+        [
+            [
+                np.asarray(fold, dtype=int)
+                for fold in reference["folds"][component * nrepeat + repetition]
+            ]
+            for repetition in range(nrepeat)
+        ]
+        for component in range(ncomp)
+    ]
+    return tune_block_plsda(
+        blocks,
+        Y=classes,
+        ncomp=ncomp,
+        test_keepX=fixture["test_keepX"],
+        design=fixture["design"],
+        validation="Mfold",
+        nrepeat=nrepeat,
+        dist=("max.dist",),
+        measure="BER" if variant.startswith("BER") else "overall",
+        weighted=variant.endswith("weighted"),
+        folds_list=folds_list,
+        initialisations=initialisations,
+    )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+@pytest.mark.parametrize(
+    "variant",
+    ("BER_weighted", "BER_majority", "overall_weighted", "overall_majority"),
+)
+def test_the_selection_of_the_variables_matches_live_r(
+    dataset, variant, live_tune_fixtures
+):
+    """The selection of the number of variables matches the live mixOmics."""
+    fixture = live_tune_fixtures[dataset]
+
+    outcome = _tune_selection(fixture, dataset, variant)
+
+    reference = fixture["variants"][variant]
+    _check(
+        reference["error_rate"],
+        outcome.error_rate.to_numpy(),
+        f"{dataset} {variant}",
+    )
+    _check(
+        reference["error_rate_sd"],
+        outcome.error_rate_sd.to_numpy(),
+        f"{dataset} {variant} sd",
+    )
+    for component, rows in reference["error_rate_all"].items():
+        _check(
+            rows,
+            outcome.error_rate_all[component],
+            f"{dataset} {variant} {component}",
+        )
+    for component, rows in reference["error_rate_class"].items():
+        _check(
+            rows,
+            outcome.error_rate_class[component].to_numpy(),
+            f"{dataset} {variant} {component} class",
+        )
+    assert outcome.choice_keep_x == {
+        name: [int(value) for value in values]
+        for name, values in reference["choice_keepX"].items()
+    }
+    assert outcome.choice_ncomp["ncomp"] == reference["choice_ncomp"]["ncomp"]
+    _check(
+        reference["choice_ncomp"]["values"],
+        outcome.choice_ncomp["values"],
+        f"{dataset} {variant} choice.ncomp",
+    )

@@ -409,5 +409,135 @@ write_fixture(
   "block_perf_repeat_breastTCGA"
 )
 
+
+## ------------------------------------------------------------------ ##
+## The selection of the number of variables: the folds and the
+## initialisations are captured as well.
+## ------------------------------------------------------------------ ##
+
+## The model selection of the blocks of one dataset.
+capture_tune <- function(X, Y, ncomp, test.keepX, design, measure, weighted,
+                         folds, nrepeat) {
+  reset_folds()
+  reset_init()
+  set.seed(SEED)
+  assessment <- tune.block.splsda(
+    X, Y, ncomp = ncomp, test.keepX = test.keepX, design = design,
+    validation = "Mfold", folds = folds, nrepeat = nrepeat,
+    dist = "max.dist", measure = measure, weighted = weighted,
+    seed = SEED
+  )
+  list(
+    folds = capture_env$folds,
+    initialisation = capture_env$init,
+    error_rate = matrix_to_json(assessment$error.rate),
+    error_rate_sd = matrix_to_json(assessment$error.rate.sd),
+    error_rate_all = lapply(assessment$error.rate.all, matrix_to_json),
+    error_rate_class = lapply(assessment$error.rate.class, matrix_to_json),
+    choice_keepX = assessment$choice.keepX,
+    choice_ncomp = list(
+      ncomp = assessment$choice.ncomp$ncomp,
+      values = matrix_to_json(assessment$choice.ncomp$values)
+    )
+  )
+}
+
+## The variants of the selection: the measure and the vote.
+TUNE_VARIANTS <- list(
+  list(name = "BER_weighted", measure = "BER", weighted = TRUE),
+  list(name = "BER_majority", measure = "BER", weighted = FALSE),
+  list(name = "overall_weighted", measure = "overall", weighted = TRUE),
+  list(name = "overall_majority", measure = "overall", weighted = FALSE)
+)
+
+tune_nutri <- list()
+for (variant in TUNE_VARIANTS) {
+  tune_nutri[[variant$name]] <- capture_tune(
+    X_nutri, diet_nutri, ncomp = 2,
+    test.keepX = list(gene = c(5, 10), lipid = c(3, 5)),
+    design = 1, measure = variant$measure, weighted = variant$weighted,
+    folds = FOLDS, nrepeat = NREPEAT
+  )
+}
+
+write_fixture(
+  list(
+    meta = list(
+      r_version = R.version$version.string,
+      mixomics_version = as.character(packageVersion("mixOmics")),
+      mixomics_commit = "b46a71a431d95435da6578ea4652b5e7dec69132",
+      seed = SEED
+    ),
+    blocks = list(
+      gene = list(
+        names = as.character(colnames(nutrimouse$gene[, 1:40])),
+        samples = as.character(rownames(nutrimouse$gene[, 1:40]))
+      ),
+      lipid = list(
+        names = as.character(colnames(nutrimouse$lipid[, 1:20])),
+        samples = as.character(rownames(nutrimouse$lipid[, 1:20]))
+      )
+    ),
+    classes = levels(diet_nutri),
+    ncomp = 2,
+    folds = FOLDS,
+    nrepeat = NREPEAT,
+    test_keepX = list(gene = c(5, 10), lipid = c(3, 5)),
+    design = 1,
+    variants = tune_nutri
+  ),
+  "block_tune_nutrimouse"
+)
+
+## The blocks of breast.TCGA are reduced to a deterministic subset of their
+## variables, so that the selection stays fast.  The number of variables that
+## is tested is large enough for the models of the folds to be well
+## conditioned.
+X_tcga_small <- lapply(X_tcga, function(x) x[, 1:60, drop = FALSE])
+test_keepX_tcga <- list(mrna = c(30, 15), mirna = c(27, 13), protein = c(21, 10))
+
+tune_tcga <- list()
+for (variant in TUNE_VARIANTS) {
+  tune_tcga[[variant$name]] <- capture_tune(
+    X_tcga_small, subtype_tcga, ncomp = 2,
+    test.keepX = test_keepX_tcga,
+    design = 0.1, measure = variant$measure, weighted = variant$weighted,
+    folds = FOLDS, nrepeat = NREPEAT
+  )
+}
+
+write_fixture(
+  list(
+    meta = list(
+      r_version = R.version$version.string,
+      mixomics_version = as.character(packageVersion("mixOmics")),
+      mixomics_commit = "b46a71a431d95435da6578ea4652b5e7dec69132",
+      seed = SEED
+    ),
+    blocks = list(
+      mrna = list(
+        names = as.character(colnames(X_tcga_small$mrna)),
+        samples = as.character(rownames(X_tcga_small$mrna))
+      ),
+      mirna = list(
+        names = as.character(colnames(X_tcga_small$mirna)),
+        samples = as.character(rownames(X_tcga_small$mirna))
+      ),
+      protein = list(
+        names = as.character(colnames(X_tcga_small$protein)),
+        samples = as.character(rownames(X_tcga_small$protein))
+      )
+    ),
+    classes = levels(subtype_tcga),
+    ncomp = 2,
+    folds = FOLDS,
+    nrepeat = NREPEAT,
+    test_keepX = test_keepX_tcga,
+    design = 0.1,
+    variants = tune_tcga
+  ),
+  "block_tune_breastTCGA"
+)
+
 untrace("initialisation_by_svd", where = NSPACE)
 untrace("stratified.subsampling", where = NSPACE)
