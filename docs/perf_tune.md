@@ -387,7 +387,9 @@ mixOmics.
 | `perf_plsda` | `choice_ncomp` | `perf()$choice.ncomp` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
 | `perf_plsda` | `auc` | `perf()$auc` | Exact up to the rounding to four significant digits of mixOmics (`atol=1e-4`) | `perf_tune_vs_r_fixture_test.py` |
 | `perf_plsda` | `features` (stability) | `perf()$features$stable` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
-| `perf_plsda` | `error_rate` with missing values | `perf()` with missing values | Exact for the distance that uses the predicted scores (`max.dist`); the distances that use the variates differ by at most `0.2` (see below) | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `error_rate`, `error_rate_ber`, `choice_ncomp` with missing values | `perf()` with missing values | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `perf_splsda` | `error_rate`, `error_rate_ber`, `choice_ncomp` with missing values | `perf()` with missing values | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `tune_splsda` | `error_rate` with missing values | `tune.splsda()` with missing values | Compared with a tolerance of `0.05` (the sign of the second latent variable, see below) | `perf_tune_vs_r_fixture_test.py` |
 | `tune_pls` | measures | `tune.pls()` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
 | `tune_plsda` | `error_rate` | `tune.plsda()` | Exact, `atol=1e-6` | `perf_tune_vs_r_test.py` |
 | `tune_splsda` | `choice_keep_x` | `tune.splsda()$choice.keepX` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
@@ -415,15 +417,17 @@ mixOmics.
 - **Number of components of the sparse tuning.** `mixOmics::tune.splsda()`
   returns `NULL` when fewer than three repetitions are used; the Python
   routine returns `None` in the same case.
-- **Models fitted with missing values.** mixOmics fits the discriminant
-  models with missing values with the missing-value engine of its compiled
-  code. The error rate of the distance that uses the predicted scores
-  (`max.dist`) is exactly the one of mixOmics, but the distances that use
-  the variates of the models (`centroids.dist` and `mahalanobis.dist`)
-  differ by at most `0.2` on the `nutrimouse` case with two missing values.
-  The evidence is the case `perf_plsda_nan` of the fixture
-  `tests/comparison/r_reference/perf_tune_nutrimouse.json`, which stores the
-  error rates of mixOmics and the folds that it used.
+- **Sparse models fitted with missing values.** The dense models fitted with
+  missing values are exactly the ones of mixOmics: the variates of the
+  training data, the centroids of the classes, the predicted variates and the
+  predicted scores of a fold agree up to `4.4e-15`
+  (`tests/comparison/analyse_nan_prediction.py`). The sparse models select
+  the same variables as mixOmics, but the sign of their second latent
+  variable can differ, because the sign of the singular vectors of the
+  initialisation is arbitrary; the magnitudes agree up to `1.8e-15` and only
+  the sign differs. The error rates of the candidates of the sparse tuning
+  with missing values are therefore compared with a tolerance of `0.05`, and
+  the per-class error rates are not compared.
 - **Parallelism.** `joblib` replaces `BiocParallel`; the results do not depend
   on the number of jobs.
 - **Rounding of the AUC.** `mixOmics` rounds the AUC and the p-value to four
@@ -464,7 +468,9 @@ except for the AUC, which mixOmics rounds to four significant digits
 | `nutrimouse`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `5.6e-17` | `1e-6` |
 | `nutrimouse`, `splsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `2.8e-17` | `1e-6` |
 | `srbct`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `2.8e-17` | `1e-6` |
-| `nutrimouse`, `plsda` with two missing values | `perf()` against `perf_plsda` | `0.0` (`max.dist`), `0.2` (the other distances) | `1e-6`, `0.2` |
+| `nutrimouse`, `plsda` with two missing values | `perf()` against `perf_plsda` | `0.0` | `1e-6` |
+| `nutrimouse`, `splsda` with two missing values | `perf()` against `perf_plsda` | `0.0` | `1e-6` |
+| `nutrimouse`, `tune.splsda` with two missing values | `tune.splsda()` against `tune_splsda` | `0.033` | `0.05` |
 | `nutrimouse`, `tune.splsda`, grid `3, 5, 8, 10` | `tune.splsda()` against `tune_splsda` | `0.0` | `1e-6` |
 | `liver.toxicity`, `tune.spls`, grid `10, 20, 30` x `1, 2, 3` | `tune.spls()` against `tune_spls` | `0.0` | `1e-6` |
 | `linnerud`, `tune.pls`, 2 components, 4 folds | `tune.pls()` against `tune_pls` | `4.6e-14` | `1e-6` |
@@ -475,9 +481,10 @@ except for the AUC, which mixOmics rounds to four significant digits
 ### What is not compared
 
 - The regression models raise the same message as mixOmics when the data
-  hold missing values; the discriminant models accept them, as in mixOmics,
-  but the variates of the models fitted with missing values are not exactly
-  the ones of mixOmics (see above).
+  hold missing values; the discriminant models accept them, as in mixOmics.
+  The dense models fitted with missing values agree exactly with mixOmics;
+  the sparse ones agree up to the sign of their second latent variable (see
+  above).
 - The AUC is compared with the rounding of mixOmics (four significant
   digits).
 - The `tune.splsda()` function of mixOmics does not select the number of
@@ -493,6 +500,12 @@ except for the AUC, which mixOmics rounds to four significant digits
 - `tests/comparison/perf_tune_vs_r_test.py` compares the Python results with
   a live R session (`pytest -m r_oracle`), recording the folds that mixOmics
   uses.
+- `tests/comparison/r_reference/analyse_nan_prediction.R` and
+  `tests/comparison/analyse_nan_prediction.py` compare the internals of the
+  prediction of the discriminant models with missing values: the variates of
+  the training data, the centroids of the classes, the predicted variates,
+  the covariance matrix of the Mahalanobis distance and the predicted
+  classes.
 - `tests/comparison/r_reference/analyse_sparse_selection.R` and
   `tests/comparison/analyse_sparse_selection.py` record the variables that
   the sparse models select in every fold of the tuning and the magnitudes of
@@ -514,9 +527,6 @@ except for the AUC, which mixOmics rounds to four significant digits
   mixOmics.
 - The tuning routines do not return the graphical outputs of mixOmics
   (`plot` methods).
-- The missing values are supported by the discriminant models, as in
-  mixOmics, but the variates of the models fitted with missing values are
-  not exactly the ones of mixOmics.
 - The `nrepeat` repetitions use consecutive seeds of the fold generator.
 
 ---
