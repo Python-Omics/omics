@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from ..tools._cv import match_arg, stratified_folds
+from ..tools._cv import match_arg, stratified_folds, t_test_process
 from ..tools.metrics import get_BER, get_confusion_matrix
 from .block import BlockResult, _check_blocks, _resolve_ind_y, block_splsda
 
@@ -46,6 +46,13 @@ class BlockPerfResult:
     error_rate_per_class : dict
         The error rate of every class, one data frame per block and distance
         with the classes as rows and the components as columns.
+    error_rate_per_class_sd : dict
+        The deviation of the error rate of every class.
+    error_rate_all : dict
+        The error rate of every repetition, one array per block and distance
+        with the repetitions as rows and the components as columns.
+    error_rate_class_all : dict
+        The error rate of every class of every repetition.
     classes : dict
         The predicted class of every sample, one list per block, distance and
         component, in the order of the folds.  The first repetition is
@@ -53,20 +60,30 @@ class BlockPerfResult:
     averaged_predict_error_rate : pandas.DataFrame
         The error rate of the averaged prediction, with one row per class and
         the overall error rate and the balanced error rate.
+    averaged_predict_error_rate_sd : pandas.DataFrame or None
+        The deviation of the error rate of the averaged prediction.
     weighted_predict_error_rate : pandas.DataFrame
         The error rate of the weighted prediction.
+    weighted_predict_error_rate_sd : pandas.DataFrame or None
+        The deviation of the error rate of the weighted prediction.
     majority_vote_error_rate : dict
         The error rate of the majority vote, one data frame per distance.
+    majority_vote_error_rate_sd : dict
+        The deviation of the error rate of the majority vote.
     weighted_vote_error_rate : dict
         The error rate of the weighted vote, one data frame per distance.
+    weighted_vote_error_rate_sd : dict
+        The deviation of the error rate of the weighted vote.
     weights : pandas.DataFrame
         The weights of the blocks of every fold.
     features : dict
         The stability of the variables of every block and component.
     final_features : dict
         The variables of the model with a non-zero loading.
-    choice_ncomp : pandas.DataFrame
-        The number of components that is selected per distance.
+    choice_ncomp : dict
+        The number of components that is selected, one data frame per
+        prediction framework; the frames are empty when the cross-validation
+        has less than three repetitions.
     crit : list
         The convergence criterion of every fold.
     call : dict
@@ -76,15 +93,22 @@ class BlockPerfResult:
     error_rate: dict = field(default_factory=dict)
     error_rate_sd: dict = field(default_factory=dict)
     error_rate_per_class: dict = field(default_factory=dict)
+    error_rate_per_class_sd: dict = field(default_factory=dict)
+    error_rate_all: dict = field(default_factory=dict)
+    error_rate_class_all: dict = field(default_factory=dict)
     classes: dict = field(default_factory=dict)
     averaged_predict_error_rate: pd.DataFrame | None = None
+    averaged_predict_error_rate_sd: pd.DataFrame | None = None
     weighted_predict_error_rate: pd.DataFrame | None = None
+    weighted_predict_error_rate_sd: pd.DataFrame | None = None
     majority_vote_error_rate: dict = field(default_factory=dict)
+    majority_vote_error_rate_sd: dict = field(default_factory=dict)
     weighted_vote_error_rate: dict = field(default_factory=dict)
+    weighted_vote_error_rate_sd: dict = field(default_factory=dict)
     weights: pd.DataFrame | None = None
     features: dict = field(default_factory=dict)
     final_features: dict = field(default_factory=dict)
-    choice_ncomp: pd.DataFrame | None = None
+    choice_ncomp: dict = field(default_factory=dict)
     crit: list = field(default_factory=list)
     call: dict = field(default_factory=dict)
 
@@ -266,6 +290,110 @@ def _class_frame(
     )
 
 
+def _rate_frame_values(
+    values: np.ndarray, levels: list[str], components: list[str]
+) -> pd.DataFrame:
+    """Build the frame of the error rates from the values of every component.
+
+    The values have the shape (classes and overall rates, components); the
+    rows are the classes of the outcome, followed by the overall error rate
+    and the balanced error rate, and the columns are the components.
+    """
+    index = list(levels) + ["Overall.ER", "Overall.BER"]
+    return pd.DataFrame(
+        np.asarray(values, dtype=float), index=index, columns=components
+    )
+
+
+def _choice_ncomp(
+    averaged: np.ndarray,
+    weighted: np.ndarray,
+    majority: dict,
+    weighted_vote: dict,
+    labels: list[str],
+    levels: list[str],
+    components: list[str],
+    ncomp: int,
+    nrepeat: int,
+    min_ncomp: int,
+    alpha: float,
+) -> dict:
+    """Return the number of optimal components of every prediction framework.
+
+    The number of components follows the one-sided t-test of mixOmics: the
+    component is kept when the error rate of the next one is significantly
+    lower than the error rate of the current one.  The test needs more than
+    two repetitions and more than one component, as in mixOmics.
+
+    Parameters
+    ----------
+    averaged : numpy.ndarray
+        The error rates of the averaged prediction, with the shape
+        (repetitions, classes and overall rates, components).
+    weighted : numpy.ndarray
+        The error rates of the weighted prediction, with the same shape.
+    majority : dict
+        The error rates of the majority vote, per distance, with the same
+        shape.
+    weighted_vote : dict
+        The error rates of the weighted vote, per distance, with the same
+        shape.
+    labels : list of str
+        The names of the distances.
+    levels : list of str
+        The classes of the outcome.
+    components : list of str
+        The names of the components.
+    ncomp : int
+        The number of components.
+    nrepeat : int
+        The number of repetitions.
+    min_ncomp : int
+        The smallest number of components of the blocks.
+    alpha : float
+        The significance level of the test.
+
+    Returns
+    -------
+    dict
+        The number of optimal components of every prediction framework.
+    """
+    frameworks = (
+        "AveragedPredict",
+        "WeightedPredict",
+        "MajorityVote",
+        "WeightedVote",
+    )
+    result = {name: None for name in frameworks}
+    if nrepeat <= 2 or min_ncomp <= 1:
+        return result
+    measures = ("Overall.ER", "Overall.BER")
+    for framework, values in (
+        ("AveragedPredict", averaged),
+        ("WeightedPredict", weighted),
+    ):
+        frame = pd.DataFrame(
+            np.zeros((len(measures), 1)), index=list(measures), columns=["value"]
+        )
+        for index, measure in enumerate(measures):
+            rates = values[:, index + len(levels), :]
+            frame.loc[measure, "value"] = t_test_process(rates, alpha=alpha)
+        result[framework] = frame
+    for framework, per_distance in (
+        ("MajorityVote", majority),
+        ("WeightedVote", weighted_vote),
+    ):
+        frame = pd.DataFrame(
+            np.zeros((len(measures), len(labels))), index=list(measures), columns=labels
+        )
+        for column, label in enumerate(labels):
+            for index, measure in enumerate(measures):
+                rates = per_distance[label][:, index + len(levels), :]
+                frame.loc[measure, label] = t_test_process(rates, alpha=alpha)
+        result[framework] = frame
+    return result
+
+
 def _class_of_predict(values: np.ndarray, levels: list[str]) -> np.ndarray:
     """Return the class of every sample of a prediction, as ``mixOmics`` does.
 
@@ -322,6 +450,7 @@ def perf_block(
     folds_list=None,
     n_jobs: int = 1,
     initialisations=None,
+    signif_threshold: float = 0.01,
 ) -> BlockPerfResult:
     """Assess the cross-validated performance of a block model.
 
@@ -347,12 +476,16 @@ def perf_block(
         The seed of the generator of the folds.
     folds_list : sequence, optional
         The explicit folds of every repetition, as a list of index arrays with
-        0-based indices. It makes the comparison against R exact.
+        0-based indices. It makes the comparison against R exact; the number
+        of repetitions is the number of partitions that it holds.
     n_jobs : int, default=1
         The number of parallel jobs.
     initialisations : sequence, optional
         The initialisation of the loadings of every component, repetition and
         fold, as the ones that mixOmics uses.
+    signif_threshold : float, default=0.01
+        The significance level of the one-sided t-test that selects the number
+        of components.
 
     Returns
     -------
@@ -381,13 +514,16 @@ def perf_block(
         nrepeat = 1
         fold_sets = [[np.asarray([index]) for index in range(n_samples)]]
     else:
-        if folds_list is not None and nrepeat > 1:
-            warnings.warn(
-                "'folds_list' is supplied as a list, so the cross-validation "
-                "does not need to be repeated. 'nrepeat' is set to '1'.",
-                stacklevel=2,
-            )
-            nrepeat = 1
+        if folds_list is not None:
+            # The explicit folds hold one partition per repetition, as the
+            # folds that mixOmics draws are captured.
+            if nrepeat != len(folds_list):
+                warnings.warn(
+                    "the explicit folds define the repetitions of the "
+                    f"cross-validation: 'nrepeat' is set to '{len(folds_list)}'.",
+                    stacklevel=2,
+                )
+                nrepeat = len(folds_list)
         rng = np.random.default_rng(seed)
         fold_sets = _fold_sets(
             np.asarray(classes.astype(str), dtype=object),
@@ -538,10 +674,16 @@ def perf_block(
     error_rate = {}
     error_rate_sd = {}
     error_rate_class = {}
+    error_rate_class_sd = {}
+    error_rate_all = {}
+    error_rate_class_all = {}
     for name in predictors:
         values = {}
         values_sd = {}
         values_class = {}
+        values_class_sd = {}
+        repetitions = {}
+        repetitions_class = {}
         for distance in distances:
             per_repetition = []
             per_class = []
@@ -558,12 +700,16 @@ def perf_block(
                     classes_error.append(per_class_values)
                 per_repetition.append(errors)
                 per_class.append(classes_error)
-            values[distance] = np.asarray(per_repetition, dtype=float).mean(axis=0)
+            repetitions[distance] = np.asarray(per_repetition, dtype=float)
+            repetitions_class[distance] = np.asarray(per_class, dtype=float)
+            values[distance] = repetitions[distance].mean(axis=0)
             if nrepeat > 1:
-                values_sd[distance] = np.asarray(
-                    per_repetition, dtype=float
-                ).std(axis=0, ddof=1)
-            values_class[distance] = np.asarray(per_class, dtype=float).mean(axis=0)
+                values_sd[distance] = repetitions[distance].std(axis=0, ddof=1)
+            values_class[distance] = repetitions_class[distance].mean(axis=0)
+            if nrepeat > 1:
+                values_class_sd[distance] = repetitions_class[distance].std(
+                    axis=0, ddof=1
+                )
         frame = pd.DataFrame(
             values, index=[f"comp{index + 1}" for index in range(ncomp)]
         )
@@ -590,48 +736,103 @@ def perf_block(
             )
             for index in range(len(labels))
         }
+        if nrepeat > 1:
+            error_rate_class_sd[name] = {
+                labels[index]: _class_frame(
+                    [
+                        list(per_class)
+                        for per_class in values_class_sd[distances[index]].T
+                    ],
+                    levels,
+                    components,
+                )
+                for index in range(len(labels))
+            }
+        # The error rate of every repetition, as the lists of mixOmics.
+        error_rate_all[name] = {
+            labels[index]: repetitions[distances[index]]
+            for index in range(len(labels))
+        }
+        error_rate_class_all[name] = {
+            labels[index]: repetitions_class[distances[index]]
+            for index in range(len(labels))
+        }
 
     majority_errors = {}
     weighted_errors = {}
-    for distance in distances:
-        majority_rows = []
-        weighted_rows = []
-        for component in range(ncomp):
-            majority_values = []
-            weighted_values = []
-            for repetition in range(nrepeat):
-                truth = truths_ordered[repetition]
-                majority_values.append(
-                    _vote_rates_by_class(
-                        truth,
-                        _repetition_vote(votes[distance][repetition], 1, component),
-                        levels,
-                    )
+    majority_errors_sd = {}
+    weighted_errors_sd = {}
+    majority_all = {}
+    weighted_all = {}
+    for index, distance in enumerate(distances):
+        label = labels[index]
+        majority_values = np.zeros(
+            (nrepeat, len(levels) + 2, ncomp), dtype=float
+        )
+        weighted_values = np.zeros(
+            (nrepeat, len(levels) + 2, ncomp), dtype=float
+        )
+        for repetition in range(nrepeat):
+            truth = truths_ordered[repetition]
+            for component in range(ncomp):
+                majority_values[repetition, :, component] = _vote_rates_by_class(
+                    truth,
+                    _repetition_vote(votes[distance][repetition], 1, component),
+                    levels,
                 )
-                weighted_values.append(
-                    _vote_rates_by_class(
-                        truth,
-                        _repetition_vote(votes[distance][repetition], 2, component),
-                        levels,
-                    )
+                weighted_values[repetition, :, component] = _vote_rates_by_class(
+                    truth,
+                    _repetition_vote(votes[distance][repetition], 2, component),
+                    levels,
                 )
-            majority_rows.append(np.mean(majority_values, axis=0))
-            weighted_rows.append(np.mean(weighted_values, axis=0))
-        frame_majority = _rate_frame(majority_rows, levels, components)
-        frame_weighted = _rate_frame(weighted_rows, levels, components)
-        majority_errors[distance] = frame_majority
-        weighted_errors[distance] = frame_weighted
-    majority_errors = {
-        labels[index]: majority_errors[distance]
-        for index, distance in enumerate(distances)
-    }
-    weighted_errors = {
-        labels[index]: weighted_errors[distance]
-        for index, distance in enumerate(distances)
-    }
+        majority_all[label] = majority_values
+        weighted_all[label] = weighted_values
+        majority_errors[label] = _rate_frame_values(
+            majority_values.mean(axis=0), levels, components
+        )
+        weighted_errors[label] = _rate_frame_values(
+            weighted_values.mean(axis=0), levels, components
+        )
+        if nrepeat > 1:
+            majority_errors_sd[label] = _rate_frame_values(
+                majority_values.std(axis=0, ddof=1), levels, components
+            )
+            weighted_errors_sd[label] = _rate_frame_values(
+                weighted_values.std(axis=0, ddof=1), levels, components
+            )
 
-    averaged_rates = _prediction_rates(truths_ordered, averaged, levels, components)
-    weighted_rates = _prediction_rates(truths_ordered, weighted, levels, components)
+    averaged_values = _prediction_values(truths_ordered, averaged, levels)
+    weighted_values = _prediction_values(truths_ordered, weighted, levels)
+    averaged_rates = _rate_frame_values(
+        averaged_values.mean(axis=0), levels, components
+    )
+    weighted_rates = _rate_frame_values(
+        weighted_values.mean(axis=0), levels, components
+    )
+    if nrepeat > 1:
+        averaged_rates_sd = _rate_frame_values(
+            averaged_values.std(axis=0, ddof=1), levels, components
+        )
+        weighted_rates_sd = _rate_frame_values(
+            weighted_values.std(axis=0, ddof=1), levels, components
+        )
+    else:
+        averaged_rates_sd = None
+        weighted_rates_sd = None
+
+    choice_ncomp = _choice_ncomp(
+        averaged_values,
+        weighted_values,
+        majority_all,
+        weighted_all,
+        labels,
+        levels,
+        components,
+        ncomp,
+        nrepeat,
+        min(result.ncomp.values()),
+        signif_threshold,
+    )
 
     # The predicted classes of every block and distance, in the order of the
     # folds, as the matrices of mixOmics.  The first repetition is reported.
@@ -652,15 +853,22 @@ def perf_block(
         error_rate=error_rate,
         error_rate_sd=error_rate_sd,
         error_rate_per_class=error_rate_class,
+        error_rate_per_class_sd=error_rate_class_sd,
+        error_rate_all=error_rate_all,
+        error_rate_class_all=error_rate_class_all,
         classes=classes,
         averaged_predict_error_rate=averaged_rates,
+        averaged_predict_error_rate_sd=averaged_rates_sd,
         weighted_predict_error_rate=weighted_rates,
+        weighted_predict_error_rate_sd=weighted_rates_sd,
         majority_vote_error_rate=majority_errors,
+        majority_vote_error_rate_sd=majority_errors_sd,
         weighted_vote_error_rate=weighted_errors,
+        weighted_vote_error_rate_sd=weighted_errors_sd,
         weights=pd.concat(weights_rows, ignore_index=True) if weights_rows else None,
         features=features,
         final_features=result.loadings,
-        choice_ncomp=None,
+        choice_ncomp=choice_ncomp,
         crit=crit_values,
         call={
             "method": "perf.diablo",
@@ -669,6 +877,7 @@ def perf_block(
             "nrepeat": int(nrepeat),
             "dist": list(distances),
             "seed": seed,
+            "signif.threshold": float(signif_threshold),
         },
     )
 
@@ -731,6 +940,33 @@ def _vote_rates_by_class(
     return list(per_class) + [error, ber]
 
 
+def _prediction_values(
+    truths: list, predictions: list, levels: list[str]
+) -> np.ndarray:
+    """Return the error rates of the averaged and of the weighted prediction.
+
+    The truth and the predictions are given per repetition, and the samples of
+    every fold are put back in their place before the error is computed, as
+    ``mixOmics`` does.  The values have the shape (repetitions, classes and
+    overall rates, components).
+    """
+    ncomp = len(predictions[0]) if predictions else 0
+    values = np.zeros((len(truths), len(levels) + 2, ncomp), dtype=float)
+    for repetition, truth in enumerate(truths):
+        for component in range(ncomp):
+            entries = predictions[repetition][component]
+            if not entries:
+                continue
+            order = np.argsort(
+                np.concatenate([indices for indices, _ in entries]), kind="stable"
+            )
+            predicted = np.concatenate([value for _, value in entries])[order]
+            values[repetition, :, component] = _vote_rates_by_class(
+                truth, predicted, levels
+            )
+    return values
+
+
 def _prediction_rates(
     truths: list, predictions: list, levels: list[str], components: list[str]
 ) -> pd.DataFrame:
@@ -740,24 +976,8 @@ def _prediction_rates(
     every fold are put back in their place before the error is computed, as
     ``mixOmics`` does.
     """
-    rows = []
-    ncomp = len(predictions[0]) if predictions else 0
-    for component in range(ncomp):
-        component_rows = []
-        for repetition, truth in enumerate(truths):
-            entries = predictions[repetition][component]
-            if not entries:
-                continue
-            order = np.argsort(
-                np.concatenate([indices for indices, _ in entries]), kind="stable"
-            )
-            values = np.concatenate([value for _, value in entries])[order]
-            component_rows.append(
-                _vote_rates_by_class(truth, values, levels)
-            )
-        if component_rows:
-            rows.append(np.asarray(component_rows, dtype=float).mean(axis=0))
-    return _rate_frame(rows, levels, components)
+    values = _prediction_values(truths, predictions, levels)
+    return _rate_frame_values(values.mean(axis=0), levels, components)
 
 
 def _vote_error(truth: np.ndarray, predicted: np.ndarray) -> float:

@@ -380,6 +380,57 @@ def make_repeated_folds(
     return partitions
 
 
+def t_test_process(
+    error_rates, alpha: float = 0.01, alternative: str = "greater"
+) -> int:
+    """Select the number of components with the one-sided t-test of mixOmics.
+
+    The test compares the error rate of the current best component with the
+    error rate of the next one and keeps the next component when the
+    improvement is significant.
+
+    Parameters
+    ----------
+    error_rates : numpy.ndarray of shape (n_repetitions, n_components)
+        Error rate of every repetition and component.
+    alpha : float, default=0.01
+        Significance level of the test.
+    alternative : {"greater", "less"}, default="greater"
+        The alternative hypothesis of the test.
+
+    Returns
+    -------
+    int
+        The selected number of components.
+    """
+    import numpy as np
+    from scipy import stats
+
+    error_rates = np.asarray(error_rates, dtype=float)
+    if error_rates.shape[0] < 3:
+        return 1
+    optimum = 1
+    candidate = 2
+    while optimum < error_rates.shape[1] and candidate <= error_rates.shape[1]:
+        first = error_rates[:, optimum - 1]
+        second = error_rates[:, candidate - 1]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            p_value = stats.ttest_ind(
+                first, second, equal_var=False, alternative=alternative
+            ).pvalue
+        if not np.isfinite(p_value):
+            # The t-test of R fails when the two samples are constant; the
+            # internal routine of mixOmics then compares their means.
+            if np.mean(second) / (np.mean(first) + 0.01) < 0.95:
+                p_value = 0.0
+            else:
+                p_value = 1.0
+        if p_value < alpha:
+            optimum = candidate
+        candidate += 1
+    return optimum
+
+
 def run_parallel(
     function: Callable[..., Any],
     items: Sequence[Any],

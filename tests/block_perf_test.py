@@ -222,6 +222,53 @@ def test_the_error_rate_of_the_predictions_is_stored(model):
         assert list(frame.columns) == ["comp1", "comp2"]
 
 
+def test_the_repetitions_are_aggregated(model):
+    """The repetitions are averaged and their deviation is reported."""
+    outcome = model.perf(folds=3, nrepeat=3, seed=42)
+
+    assert "gene" in outcome.error_rate_sd
+    assert outcome.error_rate_sd["gene"].shape == (2, 3)
+    assert "gene" in outcome.error_rate_per_class_sd
+    frame = outcome.error_rate_per_class_sd["gene"]["max.dist"]
+    assert list(frame.index) == ["coc", "fish", "lin", "ref", "sun"]
+    assert list(frame.columns) == ["comp1", "comp2"]
+    assert outcome.averaged_predict_error_rate_sd is not None
+    assert outcome.weighted_predict_error_rate_sd is not None
+    for distance in outcome.majority_vote_error_rate_sd:
+        assert outcome.majority_vote_error_rate_sd[distance].shape == (7, 2)
+    for distance in outcome.weighted_vote_error_rate_sd:
+        assert outcome.weighted_vote_error_rate_sd[distance].shape == (7, 2)
+
+
+def test_the_number_of_components_needs_three_repetitions(model):
+    """The number of optimal components needs three repetitions, as in R."""
+    outcome = model.perf(folds=3, nrepeat=2, seed=42)
+
+    for framework in (
+        "AveragedPredict",
+        "WeightedPredict",
+        "MajorityVote",
+        "WeightedVote",
+    ):
+        assert outcome.choice_ncomp[framework] is None
+
+
+def test_the_number_of_components_is_selected_with_three_repetitions(model):
+    """The number of optimal components is selected with three repetitions."""
+    outcome = model.perf(folds=3, nrepeat=3, seed=42)
+
+    frame = outcome.choice_ncomp["AveragedPredict"]
+    assert list(frame.index) == ["Overall.ER", "Overall.BER"]
+    assert frame.loc["Overall.ER", "value"] in (1, 2)
+    frame = outcome.choice_ncomp["MajorityVote"]
+    assert list(frame.index) == ["Overall.ER", "Overall.BER"]
+    assert list(frame.columns) == [
+        "max.dist",
+        "centroids.dist",
+        "mahalanobis.dist",
+    ]
+
+
 def test_the_same_seed_gives_the_same_result(model):
     """The seed of the folds makes the assessment reproducible."""
     first = model.perf(folds=3, nrepeat=1, seed=42)
@@ -254,7 +301,7 @@ def test_the_explicit_folds_are_used(model):
 
 
 def test_the_explicit_folds_are_not_repeated(model):
-    """The explicit folds make the repetition useless, as in mixOmics."""
+    """The explicit folds define the repetitions of the cross-validation."""
     folds = [
         np.asarray([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
         np.asarray(list(range(10, 30))),
