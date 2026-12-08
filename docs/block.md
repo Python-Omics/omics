@@ -333,6 +333,7 @@ tune_block_plsda(
     folds_list=None,
     n_jobs=1,
     initialisations=None,
+    signif_threshold=0.01,
 )
 ```
 
@@ -340,16 +341,37 @@ Selects the number of variables of every block of a block model, as
 `mixOmics::tune.block.plsda` and `mixOmics::tune.block.splsda` do.
 
 - `test_keepX`: the candidates of the number of variables of every block; the
-  combinations follow the `expand.grid` of R.
-- `already_tested_X`: the number of variables that is already selected in
-  every block.
+  combinations follow the `expand.grid` of R and the candidates of every block
+  are sorted, as the internal routine of mixOmics does.
+- `already_tested_X`: the number of variables that is already selected in every block.
 - `measure`: `"overall"` or `"BER"`.
 - `weighted`: whether the weighted vote is used instead of the majority vote.
+- `folds_list`: the explicit folds of every component and repetition, as a
+  list of index arrays with 0-based indices; the number of repetitions is the
+  number of partitions that it holds.
+- `initialisations`: the initialisation of the loadings of every component,
+  repetition and fold, as the ones that mixOmics uses; the first level is the
+  component that is tuned.
+- `signif_threshold`: the significance level of the one-sided t-test that
+  selects the number of components.
 
 The components are tuned one after the other, and the result is a
-`BlockTuneResult` with the error rate of every candidate and component, the
-deviation of the error rate, the error rate of every class and the number of
-variables that is selected in every block.
+`BlockTuneResult` with the error rate of every candidate, the deviation of
+the error rate, the error rate of every class of the selected candidate, the
+number of variables that is selected in every block and the number of
+components that is selected.
+
+| Attribute | Description |
+| --- | --- |
+| `error_rate` | The mean error rate of every candidate and component, with the candidates as rows. |
+| `error_rate_sd` | The deviation of the error rate of every candidate and component. |
+| `error_rate_all` | The error rate of every candidate, component and repetition. |
+| `error_rate_class` | The error rate of every class of the selected candidate, one data frame per component with the classes as rows and the repetitions as columns. |
+| `error_rate_class_mean` | The mean error rate of every class of the selected candidate. |
+| `choice_keep_x` | The number of variables that is selected in every block, one value per component. |
+| `choice_ncomp` | The number of components that is selected and the error rate of the selected candidate; the number of components needs more than two repetitions. |
+| `measure` | The measure of the selection, `"overall"` or `"BER"`. |
+
 
 ---
 
@@ -411,7 +433,12 @@ It is built as in R:
 | `perf_block` | `MajorityVote.error.rate.sd`, `WeightedVote.error.rate.sd` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `AveragedPredict.error.rate.sd`, `WeightedPredict.error.rate.sd` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `perf_block` | `choice.ncomp` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
-| `tune_block_plsda` | `error.rate`, `choice.keepX` | `tune.block.plsda()` | Implemented, the comparison with R is pending | Unit tests |
+| `tune_block_plsda` | `error.rate`, `error.rate.sd` | `tune.block.plsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `tune_block_plsda` | `error.rate.all` | `tune.block.plsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `tune_block_plsda` | `error.rate.class` | `tune.block.plsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `tune_block_plsda` | `choice.keepX` | `tune.block.plsda()` | Exact | Fixture and live R tests |
+| `tune_block_plsda` | `choice.ncomp` | `tune.block.plsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `tune_block_splsda` | every output | `tune.block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
 
 
 ### Intentional differences
@@ -577,6 +604,28 @@ repetitions is the number of partitions that it holds. The initialisations are
 captured in the order of the fits of mixOmics, that is the repetitions, the
 folds of every repetition and the components of every fold.
 
+### How the folds of the selection are captured
+
+`tune.block.plsda()` draws the folds of every repetition again for every
+component that it tunes, and it does not accept explicit folds. The folds are
+captured with the same trace of `stratified.subsampling`, and the explicit
+folds of `pythomics` hold one partition per component and repetition:
+
+```python
+tune_block_plsda(
+    blocks,
+    Y=classes,
+    ncomp=2,
+    test_keepX={"gene": [5, 10], "lipid": [3, 5]},
+    folds_list=[[folds_of_the_first_component], [folds_of_the_second_component]],
+    initialisations=initialisations,
+)
+```
+
+The initialisation of the model of a fold is computed once per component by
+mixOmics and shared by every candidate of the component; the captured
+initialisations are therefore regrouped by component, repetition and fold.
+
 ### The error rates of the assessment
 
 The script `tests/comparison/analyse_block_cv.py` (with its counterpart
@@ -682,6 +731,35 @@ The reference uses five folds and three repetitions:
 The deviation of the error rates of the votes and of the predictions agrees up
 to `5.6e-17`.
 
+### Maximum difference of the selection of the number of variables
+
+The selection of the number of variables is compared with the one of
+mixOmics as well, with the folds that mixOmics draws and with the same
+initialisations. The reference uses five folds, three repetitions and the four
+combinations of the measures (`"overall"` and `"BER"`) and of the votes (the
+weighted vote and the majority vote):
+
+| Dataset | Output | Maximum difference |
+| --- | --- | --- |
+| `nutrimouse` | `error.rate` of the candidates | 1.1e-16 |
+| `nutrimouse` | `error.rate.sd` of the candidates | 1.4e-17 |
+| `nutrimouse` | `error.rate.all` | 0 (exact) |
+| `nutrimouse` | `error.rate.class` | 0 (exact) |
+| `nutrimouse` | `choice.keepX` | Exact |
+| `nutrimouse` | `choice.ncomp` | 0 (exact) |
+| `breast.TCGA` | `error.rate` of the candidates | 5.6e-17 |
+| `breast.TCGA` | `error.rate.sd` of the candidates | 1.7e-18 |
+| `breast.TCGA` | `error.rate.all` | 0 (exact) |
+| `breast.TCGA` | `error.rate.class` | 0 (exact) |
+| `breast.TCGA` | `choice.keepX` | Exact |
+| `breast.TCGA` | `choice.ncomp` | 0 (exact) |
+
+The blocks of `breast.TCGA` are reduced to their first sixty variables and
+the number of variables that is tested is scaled accordingly: the models of
+the folds of mixOmics are not well conditioned with the number of variables
+of the example of DIABLO, and the prediction of the folds fails with a
+singular matrix.
+
 ### Sign differences
 
 The sign of the components of the block models is arbitrary: it follows the
@@ -696,7 +774,6 @@ sign: the comparison of the assessment does not need any alignment.
 
 The following features of mixOmics are not implemented yet:
 
-- the comparison against R of the model selection (`tune.block.plsda`);
 - the multi-model exploration of the sparse models, that is, the combinations
   of several values of `keepX` for one block;
 - `wrapper.rgcca` and `wrapper.sgcca`, which share the engine of the block

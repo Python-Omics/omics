@@ -70,6 +70,9 @@ def _run_r(output_dir: Path) -> dict:
         reference[name]["repeat"] = json.loads(
             (output_dir / f"block_perf_repeat_{file}.json").read_text(encoding="utf-8")
         )["repetition"]
+        reference[name]["tune"] = json.loads(
+            (output_dir / f"block_tune_{file}.json").read_text(encoding="utf-8")
+        )
     return reference
 
 
@@ -442,6 +445,137 @@ def compare_repeated(reference: dict) -> pd.DataFrame:
     return frame
 
 
+def _tune_selection(fixture: dict, dataset: str, variant: str):
+    """Return the selection of the number of variables of one dataset."""
+    from pythomics.models.block_assess import tune_block_plsda
+
+    blocks, classes = _blocks(dataset)[0], _blocks(dataset)[1]
+    if dataset == "breast.TCGA":
+        # The selection of the blocks of breast.TCGA uses a deterministic
+        # subset of their variables, as the reference does.
+        blocks = {
+            name: values.iloc[:, :60] for name, values in blocks.items()
+        }
+    ncomp = fixture["ncomp"]
+    nrepeat = fixture["nrepeat"]
+    reference = fixture["variants"][variant]
+    n_folds = len(reference["folds"][0])
+    values = reference["initialisation"]
+    initialisations = []
+    base = 0
+    for component in range(1, ncomp + 1):
+        level = []
+        for repetition in range(nrepeat):
+            folds = []
+            for fold in range(n_folds):
+                start = base + (repetition * n_folds + fold) * component
+                folds.append(
+                    [
+                        [np.asarray(vector, dtype=float) for vector in item]
+                        for item in values[start : start + component]
+                    ]
+                )
+            level.append(folds)
+        initialisations.append(level)
+        base += nrepeat * n_folds * component
+    folds_list = [
+        [
+            [
+                np.asarray(fold, dtype=int)
+                for fold in reference["folds"][component * nrepeat + repetition]
+            ]
+            for repetition in range(nrepeat)
+        ]
+        for component in range(ncomp)
+    ]
+    return tune_block_plsda(
+        blocks,
+        Y=classes,
+        ncomp=ncomp,
+        test_keepX=fixture["test_keepX"],
+        design=fixture["design"],
+        validation="Mfold",
+        nrepeat=nrepeat,
+        dist=("max.dist",),
+        measure="BER" if variant.startswith("BER") else "overall",
+        weighted=variant.endswith("weighted"),
+        folds_list=folds_list,
+        initialisations=initialisations,
+    )
+
+
+def compare_tune(reference: dict) -> pd.DataFrame:
+    """Compare the selection of the number of variables with the reference."""
+    rows = []
+    for dataset in DATASETS:
+        fixture = reference[dataset]["tune"]
+        for variant, data in fixture["variants"].items():
+            outcome = _tune_selection(fixture, dataset, variant)
+            for output, expected, computed in (
+                (
+                    "error_rate",
+                    data["error_rate"],
+                    outcome.error_rate.to_numpy(),
+                ),
+                (
+                    "error_rate_sd",
+                    data["error_rate_sd"],
+                    outcome.error_rate_sd.to_numpy(),
+                ),
+            ):
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "output": f"tune_{variant}_{output}",
+                        "max_abs_diff": _difference(expected, computed),
+                    }
+                )
+            for component, values in data["error_rate_all"].items():
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "output": f"tune_{variant}_error_rate_all[{component}]",
+                        "max_abs_diff": _difference(
+                            values, outcome.error_rate_all[component]
+                        ),
+                    }
+                )
+            for component, values in data["error_rate_class"].items():
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "output": f"tune_{variant}_error_rate_class[{component}]",
+                        "max_abs_diff": _difference(
+                            values, outcome.error_rate_class[component].to_numpy()
+                        ),
+                    }
+                )
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"tune_{variant}_choice_ncomp",
+                    "max_abs_diff": _difference(
+                        data["choice_ncomp"]["values"],
+                        outcome.choice_ncomp["values"],
+                    ),
+                }
+            )
+            same = data["choice_keepX"] == {
+                name: [int(value) for value in values]
+                for name, values in outcome.choice_keep_x.items()
+            }
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"tune_{variant}_choice_keepX",
+                    "max_abs_diff": 0.0 if same else 1.0,
+                }
+            )
+    frame = pd.DataFrame(rows)
+    frame["within_tolerance"] = frame["max_abs_diff"] <= ATOL
+    return frame
+
+
 def save_results(metrics: pd.DataFrame, out_dir: Path, make_plots: bool = True) -> list[Path]:
     """Store the comparison metrics and their diagnostics."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -473,7 +607,8 @@ def run_comparison(out_dir: Path, make_plots: bool = True) -> dict:
         reference = _run_r(Path(temporary))
         metrics = compare(reference)
         repeated = compare_repeated(reference)
-    metrics = pd.concat([metrics, repeated], ignore_index=True)
+        tuned = compare_tune(reference)
+    metrics = pd.concat([metrics, repeated, tuned], ignore_index=True)
     metrics["within_tolerance"] = metrics["max_abs_diff"] <= ATOL
     paths = save_results(metrics, out_dir, make_plots)
     return {"metrics": metrics, "plot_paths": paths}
