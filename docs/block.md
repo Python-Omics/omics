@@ -372,9 +372,9 @@ It is built as in R:
 | `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `predict` | `predict`, `AveragedPredict`, `WeightedPredict` | `predict()` | Exact at `atol=1e-6` | Fixture and live R tests |
 | `predict` | `class`, `MajorityVote`, `WeightedVote` | `predict()` | Exact | Fixture and live R tests |
-| `perf_block` | `error.rate`, `error.rate.per.class` | `perf.diablo()` | Implemented, the comparison with R is pending | Unit tests |
-| `perf_block` | the error rates of the votes | `perf.diablo()` | Implemented, the comparison with R is pending | Unit tests |
-| `perf_block` | `weights`, `features` | `perf.diablo()` | Implemented, the comparison with R is pending | Unit tests |
+| `perf_block` | `weights` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `features` | `perf.diablo()` | Exact at `atol=1e-6` | Fixture and live R tests |
+| `perf_block` | `error.rate`, `error.rate.per.class` | `perf.diablo()` | Different: the internal routine of mixOmics regroups the predicted classes with an index swap | See the verification |
 | `tune_block_plsda` | `error.rate`, `choice.keepX` | `tune.block.plsda()` | Implemented, the comparison with R is pending | Unit tests |
 
 ### Intentional differences
@@ -459,21 +459,71 @@ the structure of R: the folds are stratified by class, every fold fits a block
 PLS-DA model on the training rows, and the error rates of the predictions and
 of the votes are computed.
 
-The comparison against R is still pending. The reason is known: mixOmics
-initialises the loadings of every model that is fitted inside the
-cross-validation with an approximate singular value decomposition whose sign
-is randomised, so the reference needs the initialisation of every fit, of
-every fold, of every repetition and of every candidate. The generator
+### How the folds and the initialisations are captured
+
+mixOmics initialises the loadings of every model with
+`initialisation_by_svd`, which uses an approximate singular value
+decomposition whose sign is randomised. The reference of the cross-validation
+therefore needs the initialisation of every fit.
+
+The generator
 `tests/comparison/r_reference/generate_block_perf_tune_fixtures.R` captures
-those initialisations with a trace of `initialisation_by_svd`, and the
-`initialisation` argument of the two functions receives them; the remaining
-difference comes from the way the folds and the models of every fold are
-built, which still has to be aligned.
+them with a trace of `initialisation_by_svd`:
+
+```r
+trace(
+  "initialisation_by_svd",
+  where = asNamespace("mixOmics"),
+  exit = quote({
+    capture_env$init[[length(capture_env$init) + 1]] <- lapply(
+      loadings.A, function(values) as.numeric(values)
+    )
+  }),
+  print = FALSE
+)
+```
+
+The folds are given explicitly to `perf.diablo()`, which accepts a list of
+folds, and they are stored with 0-based indices, the convention of
+`pythomics`. The `initialisation` argument of `perf_block` and of
+`tune_block_plsda` receives the captured initialisations: one entry per
+component, fold and repetition.
+
+### The cause of the difference in the error rates
+
+The script `tests/comparison/analyse_block_cv.py` (with its counterpart
+`tests/comparison/r_reference/analyse_block_cv.R`) compares one fold of the
+cross-validation with mixOmics, step by step:
+
+- the variates, the loadings and the weights of the model of the fold agree
+  with mixOmics up to `2.4e-15`;
+- the predicted classes of the three distances agree exactly;
+- the error rate that `perf.diablo()` returns does **not** agree with the
+  error rate of those classes.
+
+The cause is in the internal routine of mixOmics: the predicted classes of
+the folds are regrouped with an index swap, `Y.predict[[x]][[z]][[y]]`, which
+mixes the index of the folds with the index of the distances, so the error
+rate that `perf.diablo()` returns is not the error rate of the classes of the
+distance it is labelled with. The Python implementation computes the error
+rate of the classes of every distance, which is the intended behaviour, and
+the difference is documented instead of being reproduced.
 
 The unit tests of `tests/block_perf_test.py` and `tests/block_tune_test.py`
 check the parts that do not depend on R: the error rate of a prediction, of a
 vote and of a class, the number of the variables that are selected, the
 reproducibility with a seed and the validation of the arguments.
+
+### Maximum difference of the assessment
+
+The assessment of the `nutrimouse` blocks is compared with the one of
+mixOmics, with the same folds and the same initialisations:
+
+| Output | Maximum difference |
+| --- | --- |
+| `weights` of the folds | 2.2e-16 |
+| `features` (the stability of the variables) | 0 (exact) |
+| `error.rate` of the distances | Different: the index swap of mixOmics |
 
 ### Sign differences
 
@@ -488,9 +538,17 @@ aligned values agree up to `1e-14`.
 
 The following features of mixOmics are not implemented yet:
 
-- the comparison against R of the performance assessment (`perf.diablo`) and
-  of the model selection (`tune.block.plsda`), which needs the same folds and
-  the same initialisation in the two implementations;
+- the comparison against R of the error rates of `perf.diablo()`, because the
+  internal routine of mixOmics regroups the predicted classes with an index
+  swap (see the verification);
+- the comparison against R of the assessment of the blocks of `breast.TCGA`,
+  whose models of the folds do not match the ones of mixOmics yet;
+- the comparison against R of the model selection (`tune.block.plsda`);
+- the exploration of several candidates of `keepX` for one block, that is the
+  multi-model mode of the engine of mixOmics;
+- `wrapper.rgcca` and `wrapper.sgcca`, which share the engine but have their
+  own arguments;
+- the figures of the block models, which are the subject of the next session;
 - the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
   the sample, variable and loading plots of the blocks), which are the
   subject of the session after that;

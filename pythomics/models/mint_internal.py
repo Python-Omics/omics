@@ -28,8 +28,8 @@ class InternalMintBlockResult:
     indY: int
     ncomp: list
     mode: str
-    variates: list # lista de J arrays (n, ncomp[k])
-    loadings: list # lista de J arrays (p_k, ncomp[k])
+    variates: list  # one array (n, ncomp[k]) per block
+    loadings: list  # one array (p_k, ncomp[k]) per block
     variates_partial: list  # one dictionary per block and study, or None when tau is set
     loadings_partial: list  # one dictionary per block and study, or None when tau is set
     study: np.ndarray
@@ -426,11 +426,11 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
 @dataclass
 class MintIterationResult:
     variates_A: np.ndarray # shape (n, J)
-    loadings_A: list # lista de J vectores np.ndarray
+    loadings_A: list  # one vector of numpy arrays per block
     crit: np.ndarray  # the convergence criterion of every iteration
     AVE_inner: float  # None when all_outputs is false
-    loadings_partial_A_comp: list # lista de J dicts {nivel_estudio: vector}
-    variates_partial_A_comp: list # lista de J dicts {nivel_estudio: vector}
+    loadings_partial_A_comp: list  # one dictionary of vectors per block and study
+    variates_partial_A_comp: list  # one dictionary of vectors per block and study
     iter: int
 
 
@@ -594,7 +594,7 @@ def sparse_mint_block_iteration(A, design, study, loadings_A, keepA=None, penalt
 @dataclass
 class RgccaIterationResult:
     variates_A: np.ndarray # shape (n, J)
-    loadings_A: list # lista de J vectores np.ndarray
+    loadings_A: list  # one vector of numpy arrays per block
     crit: np.ndarray
     AVE_inner: float  # None when all_outputs is false
     tau: np.ndarray  # the tau that was used, or estimated, per block
@@ -744,7 +744,10 @@ def sparse_rgcca_iteration(A, design, tau="optimal", scheme="horst", init="svd.s
         if diff_value < tol or iter_ > max_iter:
             if iter_ > max_iter:
                 import warnings
-                warnings.warn("sparse_rgcca_iteration: no convergio en "f"{max_iter} iteraciones.")
+                warnings.warn(
+                    "sparse_rgcca_iteration: the algorithm did not converge "
+                    f"in {max_iter} iterations."
+                )
             break
 
         loadings_A_old = [l.copy() for l in loadings_A]

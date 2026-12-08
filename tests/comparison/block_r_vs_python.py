@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-ATOL = 1e-3
+ATOL = 1e-6
 
 
 def _find_project_root() -> Path:
