@@ -11,15 +11,12 @@
 #'
 #' The script fits the block model of every fold of the cross-validation of
 #' `perf.diablo`, captures the initialisation of its loadings and stores the
-#' variates, the loadings, the weights and the predicted classes of every
-#' distance.  The Python script `analyse_block_cv.py` fits the same models
-#' with the same initialisation and compares the values.
+#' variates, the loadings, the weights, the predicted classes and the error
+#' rates of every distance.  The Python script `analyse_block_cv.py` fits the
+#' same models with the same initialisation and compares the values.
 #'
-#' The comparison shows that the models, their predictions and their weights
-#' agree exactly, and that the error rates of `perf.diablo` do not: the
-#' internal routine regroups the predicted classes of the folds with an index
-#' swap, so the error rate of every distance is computed with the classes of
-#' the first distance.
+#' The comparison shows that the models, their predictions, their weights and
+#' their error rates agree exactly.
 #'
 #' Usage:
 #'   Rscript tests/comparison/r_reference/analyse_block_cv.R [output_dir]
@@ -99,7 +96,7 @@ for (fold_index in seq_along(folds)) {
   })
 }
 
-## The error rate that mixOmics returns for the same folds.
+## The assessment that mixOmics returns for the same folds.
 fit <- block.splsda(X_nutri, Y = diet, ncomp = 2, design = 1, keepX = keepX)
 capture_env$init <- list()
 set.seed(42)
@@ -114,7 +111,22 @@ payload <- list(
   loadings = loadings,
   weights = weights,
   classes = classes,
-  error_rate_of_perf = lapply(assessment$error.rate, as.numeric)
+  error_rate_of_perf = lapply(assessment$error.rate, matrix_to_json),
+  error_rate_per_class_of_perf = lapply(assessment$error.rate.per.class, function(block) {
+    lapply(block, matrix_to_json)
+  }),
+  majority_vote_error_rate_of_perf = lapply(
+    assessment$MajorityVote.error.rate, matrix_to_json
+  ),
+  weighted_vote_error_rate_of_perf = lapply(
+    assessment$WeightedVote.error.rate, matrix_to_json
+  ),
+  averaged_predict_error_rate_of_perf = matrix_to_json(
+    assessment$AveragedPredict.error.rate
+  ),
+  weighted_predict_error_rate_of_perf = matrix_to_json(
+    assessment$WeightedPredict.error.rate
+  )
 )
 writeLines(
   toJSON(payload, auto_unbox = TRUE, digits = 16, na = "null"),
