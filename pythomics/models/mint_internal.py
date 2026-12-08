@@ -110,9 +110,9 @@ def _missing_aware_projection(A, loading, is_na_A, ind_NA):
     return scores
 
 
-def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", scale=True, init="svd.single", tol=1e-6, 
+def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", scale=True, init="svd.single", tol=1e-6,
                         mode="canonical", max_iter=100, study=None, keepA=None, penalty=None, all_outputs=False, tau=None,
-                        normalize_svd_sign=True, handle_missing=False):
+                        normalize_svd_sign=True, handle_missing=False, initialisation=None):
     """
     **notas**
     - solo one.model=TRUE en R, para el modo multi modelo aun falta tune.mint 
@@ -236,9 +236,15 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
             for q in range(J):
                 if misdata[q]:
                     R[q][is_na_A[q]] = 0.0
-        loadings_init = initialisation_by_svd(
-            R, indY=indY, init=init, normalize_sign=normalize_svd_sign
-        )
+        if initialisation is not None:
+            loadings_init = [
+                np.asarray(values, dtype=float).ravel()
+                for values in initialisation[comp]
+            ]
+        else:
+            loadings_init = initialisation_by_svd(
+                R, indY=indY, init=init, normalize_sign=normalize_svd_sign
+            )
         keepA_comp = keepA[comp] if keepA is not None else [None] * J
 
         if tau is None:
