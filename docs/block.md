@@ -1,0 +1,419 @@
+# `pythomics.models` native block models
+
+The block models of mixOmics relate several blocks of variables measured on
+the same samples. `pythomics` implements them natively, on the block engine
+that the MINT models share, so that no R installation is needed:
+
+| R (mixOmics) | Python (`pythomics.models`) |
+| --- | --- |
+| `block.pls(X, Y, indY, ncomp, design, mode, ...)` | `block_pls(X, Y=..., indY=..., ncomp=..., design=..., mode=..., ...)` |
+| `block.spls(X, Y, indY, ncomp, keepX, keepY, ...)` | `block_spls(X, Y=..., indY=..., ncomp=..., keep_x=..., keep_y=..., ...)` |
+| `block.plsda(X, Y, indY, ncomp, design, ...)` | `block_plsda(X, Y=..., indY=..., ncomp=..., design=..., ...)` |
+| `block.splsda(X, Y, indY, ncomp, keepX, ...)` | `block_splsda(X, Y=..., indY=..., ncomp=..., keep_x=..., ...)` |
+| `predict(object, newdata, dist)` | `result.predict(newdata, dist)` |
+| `selectVar(object, comp)` | `result.select_var(comp)` / `result.selectVar(comp)` |
+| `print(object)` | `print(result)` / `result.print()` |
+| `DIABLOWrapper` (rpy2) | `block_splsda` |
+
+The models return a `BlockResult`, whose slots follow the ones of the R
+objects.
+
+---
+
+## Contents
+
+- [Installation and import](#installation-and-import)
+- [Quick start](#quick-start)
+- [API reference](#api-reference)
+  - [`block_pls`](#block_pls)
+  - [`block_spls`](#block_spls)
+  - [`block_plsda`](#block_plsda)
+  - [`block_splsda`](#block_splsda)
+  - [The result](#the-result)
+  - [`predict`](#predict)
+  - [`select_var`](#select_var)
+- [Algorithm and R compatibility](#algorithm-and-r-compatibility)
+  - [The design](#the-design)
+  - [Equivalence matrix](#equivalence-matrix)
+  - [Intentional differences](#intentional-differences)
+- [Missing values](#missing-values)
+- [Verification](#verification)
+- [Limitations and out of scope](#limitations-and-out-of-scope)
+- [Common errors](#common-errors)
+- [References](#references)
+
+---
+
+## Installation and import
+
+```bash
+pip install -e .
+```
+
+```python
+from pythomics.models import (
+    BlockResult,
+    block_pls,
+    block_plsda,
+    block_spls,
+    block_splsda,
+)
+```
+
+The core computation requires only `numpy` and `pandas`; `scipy` is used by
+the tests of the models.
+
+---
+
+## Quick start
+
+```python
+from pythomics.datasets import load_nutrimouse
+from pythomics.models import block_pls, block_plsda
+
+dataset = load_nutrimouse()
+blocks = {
+    "gene": dataset.gene.iloc[:, :40],
+    "lipid": dataset.lipid.iloc[:, :20],
+}
+
+# A regression model: the lipid block is the response.
+model = block_pls(blocks, Y=dataset.lipid.iloc[:, :3], ncomp=2, design=1)
+print(model.variates["gene"].head())
+print(model.loadings["gene"].head())
+print(model.weights)
+
+# A discriminant model: the diet is the outcome.
+da = block_plsda(blocks, Y=dataset.diet, ncomp=2, design=1)
+print(da.classes.head())
+print(da.prop_expl_var["gene"])
+
+# The prediction of new samples.
+prediction = model.predict({name: values.iloc[:5] for name, values in blocks.items()})
+print(prediction["AveragedPredict"].shape)
+```
+
+---
+
+## API reference
+
+### `block_pls`
+
+```python
+block_pls(
+    X,
+    Y=None,
+    indY=None,
+    ncomp=2,
+    design=None,
+    mode="regression",
+    scale=True,
+    tol=1e-6,
+    max_iter=100,
+    near_zero_var=False,
+    all_outputs=True,
+    verbose_call=False,
+    initialisation=None,
+)
+```
+
+Fits a block PLS model, as `mixOmics::block.pls` does.
+
+- `X`: a dictionary of blocks, keyed by their name; every block has the same
+  number of samples.
+- `Y`: the response block; `indY` gives the index or the name of the block of
+  `X` that holds the response.
+- `ncomp`: the number of components of every block, or a dictionary with one
+  value per block.
+- `design`: the design of the model; every block is connected by default.
+- `mode`: `"regression"`, `"canonical"`, `"classic"` or `"invariant"`.
+- `initialisation`: the loadings that start the iteration, one entry per
+  component and per block. It is a Python addition; see
+  [Intentional differences](#intentional-differences).
+
+### `block_spls`
+
+```python
+block_spls(
+    X,
+    Y=None,
+    indY=None,
+    ncomp=2,
+    keepX=None,
+    keepY=None,
+    design=None,
+    mode="regression",
+    scale=True,
+    tol=1e-6,
+    max_iter=100,
+    near_zero_var=False,
+    all_outputs=True,
+    verbose_call=False,
+    initialisation=None,
+)
+```
+
+Fits a block sparse PLS model, as `mixOmics::block.spls` does. `keep_x` is a
+dictionary with the number of variables of every block and every component,
+and `keep_y` the number of variables of the response block.
+
+### `block_plsda`
+
+```python
+block_plsda(
+    X,
+    Y=None,
+    indY=None,
+    ncomp=2,
+    design=None,
+    scale=True,
+    tol=1e-6,
+    max_iter=100,
+    near_zero_var=False,
+    all_outputs=True,
+    verbose_call=False,
+    initialisation=None,
+)
+```
+
+Fits a block PLS-DA model, as `mixOmics::block.plsda` does. The outcome is
+replaced by its indicator matrix, as in R.
+
+### `block_splsda`
+
+```python
+block_splsda(
+    X,
+    Y=None,
+    indY=None,
+    ncomp=2,
+    keepX=None,
+    design=None,
+    scale=True,
+    tol=1e-6,
+    max_iter=100,
+    near_zero_var=False,
+    all_outputs=True,
+    verbose_call=False,
+    initialisation=None,
+)
+```
+
+Fits a block sparse PLS-DA model, as `mixOmics::block.splsda` does.
+
+### The result
+
+`BlockResult` exposes the slots of the R objects:
+
+| Attribute | Description |
+| --- | --- |
+| `X` | The blocks of the model. |
+| `variates` | The variates of every block. |
+| `loadings` | The loadings of every block. |
+| `loadings_star` | The star loadings, when `all_outputs` is true. |
+| `weights` | The correlation of every block with the response. |
+| `ave` | The average explained variance of the blocks. |
+| `prop_expl_var` | The proportion of variance explained by every component. |
+| `ind_y`, `response_name` | The index and the name of the response block. |
+| `ncomp` | The number of components of every block. |
+| `mode`, `design`, `scheme`, `init`, `tol`, `max_iter` | The arguments of the fit. |
+| `iter_` | The number of iterations of every component. |
+| `keep_x`, `keep_y` | The number of variables of the sparse models. |
+| `classes`, `ind_mat` | The classes and their indicator matrix. |
+| `scaled` | The centred and scaled blocks that were used for the fit. |
+
+### `predict`
+
+```python
+result.predict(newdata, dist=("all",))
+```
+
+Predicts the response of new samples, as `mixOmics::predict` does for the
+block models.
+
+- `newdata` is a dictionary of blocks; a block can be missing (it is then
+  filled with zeros and a warning is raised) or given in another order.
+- The result holds the prediction of every block (`predict`), the average of
+  the blocks (`AveragedPredict`), the weighted vote of the blocks
+  (`WeightedPredict`), the variates of the new samples (`variates`) and, for
+  a discriminant model, the class of every sample and every distance
+  (`class`), the majority vote (`MajorityVote`) and the weighted vote.
+
+### `select_var`
+
+```python
+result.select_var(comp=1, block=None)
+```
+
+Returns the variables of every block whose loading is not zero on the
+component, ordered by decreasing absolute value.
+
+---
+
+## Algorithm and R compatibility
+
+- **The engine.** The models are fitted with `internal_mint_block`, the engine
+  that the MINT models share: the blocks are centred and scaled per study, the
+  components are computed with the SGCCA iteration of mixOmics and they are
+  deflated according to the mode of the model.
+- **The iteration.** The loadings of every block are the sum of the
+  contributions of the design, they are soft thresholded when the model is
+  sparse, they are normalised and the variates are recomputed. The iteration
+  stops when the loadings change by less than `tol`.
+- **The deflations.** The canonical mode deflates every block with its own
+  variate; the classic mode deflates the response with the average of the
+  variates of the other blocks; the regression mode deflates every block with
+  the average of the residuals of the other blocks; the invariant mode does
+  not deflate.
+- **The outputs.** The average explained variance of the blocks is the mean of
+  the squared correlations between the block and its variates, the outer value
+  is weighted by the number of variables, and the explained variance of every
+  block uses the same formula as the one of `pca()`.
+
+### The design
+
+The design of the model is the matrix that says which blocks are connected.
+It is built as in R:
+
+- without a design, every block is connected to every other one;
+- a number between zero and one is the value of the off-diagonal entries, and
+  the row and the column of the response are set to one;
+- `"full"` and `"null"` are the values one and zero of the off-diagonal;
+- a matrix is used as it is.
+
+### Equivalence matrix
+
+| Function | Output | R reference | Status | Evidence |
+|---|---|---|---|---|
+| `block_pls` | `variates`, `loadings` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_pls` | `loadings.star` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_pls` | `AVE` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_pls` | `weights` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_pls` | `prop_expl_var` | `block.pls()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_spls` | every output | `block.spls()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_plsda` | every output | `block.plsda()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `block_splsda` | every output | `block.splsda()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `predict` | `predict`, `AveragedPredict`, `WeightedPredict` | `predict()` | Exact at `atol=1e-3` | Fixture and live R tests |
+| `predict` | `class`, `MajorityVote` | `predict()` | Exact | Fixture and live R tests |
+
+### Intentional differences
+
+- **The initialisation of the loadings.** mixOmics initialises the loadings of
+  every block with `initsvd`, which uses an approximate singular value
+  decomposition whose sign is randomised. The iteration is not convex, so the
+  sign of the initialisation decides which solution is found: the same model
+  fitted twice with mixOmics can return two different solutions. The Python
+  implementation uses the exact singular value decomposition, so the
+  comparison with R needs the initialisation that R used; the `initialisation`
+  argument receives it, and the generator of the fixtures captures it with a
+  trace. The script
+  [`analyse_block_initialisation.py`](analyse_block_initialisation.py) shows
+  the cause: the difference of the variates is `1.7e+01` without the
+  initialisation of R and `7.1e-15` with it.
+- **The tolerance of the comparison.** The algorithm stops when the loadings
+  change by less than `1e-6`, and the arithmetic of the two libraries differs
+  in the last bits, so the components agree up to `1e-3` instead of `1e-6`.
+- **The number of iterations.** The number of iterations of every component
+  can differ by a few units, for the same reason.
+- **The names of the arguments.** The arguments of R that contain a dot use an
+  underscore in Python: `keepX` is `keep_x` and `keepY` is `keep_y`.
+- **The scheme and the initialisation.** The block models of mixOmics always
+  use the scheme `"horst"` and the initialisation `"svd.single"`; the Python
+  models do the same.
+
+---
+
+## Missing values
+
+The missing values of a block are set to zero for the fit, as the internal
+routines of mixOmics do. The reference of the `nutrimouse` fixtures includes a
+block with missing values.
+
+---
+
+## Verification
+
+The reference values come from mixOmics 6.39.0 (commit
+`b46a71a431d95435da6578ea4652b5e7dec69132`) with R 4.6.1. The tolerance is
+`atol=1e-3` and `rtol=0`, as explained above.
+
+```bash
+pytest tests/comparison/block_vs_r_fixture_test.py -q
+pytest tests/comparison/block_vs_r_test.py -q -m r_oracle
+```
+
+The fixtures are produced by
+`tests/comparison/r_reference/generate_block_fixtures.R`, one file per
+dataset, and the folds and the initialisation are captured with traces.
+
+### Maximum difference per dataset, model and output
+
+The executed notebook
+[`block_r_vs_python.ipynb`](../tests/comparison/block_r_vs_python.ipynb)
+reports the maximum absolute difference of every dataset, model and output:
+
+| Dataset | Model | Output | Maximum difference |
+| --- | --- | --- | --- |
+| `nutrimouse` | `block_pls` | `variates_gene` | 7.1e-15 |
+| `nutrimouse` | `block_pls` | `loadings_gene` | 1.9e-16 |
+| `nutrimouse` | `block_pls` | `weights` | 2.2e-16 |
+| `nutrimouse` | `block_pls` | `ave_outer` | 5.6e-17 |
+| `nutrimouse` | `block_spls` | `variates_gene` | 2.3e-15 |
+| `nutrimouse` | `block_plsda` | `variates_gene` | 6.7e-15 |
+| `nutrimouse` | `block_splsda` | `variates_gene` | 7.8e-15 |
+| `nutrimouse` | `block_pls` (design `0`) | `variates_gene` | 6.2e-15 |
+| `nutrimouse` | `block_pls` (missing values) | `variates_gene` | 8.0e-15 |
+| `linnerud` | `block_pls` | `variates_exercise` | 1.6e-15 |
+| `linnerud` | `block_spls` | `variates_exercise` | 4.4e-16 |
+
+The predictions of the blocks agree up to `3.6e-15`.
+
+### Sign differences
+
+The sign of the components of the block models is arbitrary: it follows the
+sign of the initialisation, which is randomised in mixOmics. The comparison
+aligns the sign of every column before it compares the values, and the
+aligned values agree up to `1e-14`.
+
+---
+
+## Limitations and out of scope
+
+The following features of mixOmics are not implemented yet:
+
+- the performance assessment of the block models (`perf.diablo`), which is
+  the subject of the next session;
+- the tuning of the block models (`tune.block.plsda`), which is the subject
+  of the next session;
+- the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
+  the sample, variable and loading plots of the blocks), which are the
+  subject of the session after that;
+- the multi-model exploration of the sparse models, that is, the combinations
+  of several values of `keepX` for one block;
+- `wrapper.rgcca` and `wrapper.sgcca`, which share the engine of the block
+  models but have their own arguments; they are out of scope.
+
+---
+
+## Common errors
+
+| Error | Typical cause | Fix |
+| --- | --- | --- |
+| `Either 'Y' or 'indY' is needed` | The model has no response. | Give `Y` or the index of the response block. |
+| `'X' must be a named list of blocks` | The blocks are not a dictionary. | Give a dictionary keyed by the name of every block. |
+| `Each block of 'X' must have the same number of rows` | The blocks have a different number of samples. | Use the same samples. |
+| `use smaller 'ncomp'` | The number of components is larger than the data. | Reduce `ncomp`. |
+| `'design' must be a matrix, or one of c('full', 'null'), or a numeric between 0 and 1.` | The design is not valid. | Use a number between zero and one, a matrix or `"full"`. |
+| `'Y' should be a factor with more than one level` | The outcome has a single class. | Use an outcome with more than one class. |
+
+---
+
+## References
+
+1. mixOmics R package: `block.pls()`, `block.spls()`, `block.plsda()`,
+   `block.splsda()`, `predict()` for the block models and `print()`.
+2. mixOmics source: `R/block.pls.R`, `R/block.spls.R`, `R/block.plsda.R`,
+   `R/block.splsda.R`, `R/internal_mint.block.R`,
+   `R/internal_mint.block_helpers.R` and `R/sparse.mint.block_iteration.R`.
+3. A. Singh et al., *DIABLO: an integrative approach for identifying
+   key molecular drivers from multi-omics assays*, Bioinformatics (2019).

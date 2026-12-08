@@ -151,6 +151,33 @@ arrows of the canonical models (`network` and `plot_arrow`). See
 [docs/plots.md](docs/plots.md) for the API, the R-equivalence matrix, and the
 measured verification.
 
+## Quick start: DIABLO nativo
+
+```python
+from pythomics.datasets import load_nutrimouse
+from pythomics.models import block_splsda
+
+dataset = load_nutrimouse()
+blocks = {
+    "gene": dataset.gene.iloc[:, :40],
+    "lipid": dataset.lipid.iloc[:, :20],
+}
+
+model = block_splsda(
+    blocks, Y=dataset.diet, ncomp=2,
+    keep_x={"gene": [10, 5], "lipid": [5, 3]}, design=1,
+)
+print(model.classes.head())
+print(model.prop_expl_var["gene"])
+```
+
+Los modelos de bloques (`block_pls`, `block_spls`, `block_plsda` y
+`block_splsda`) se calculan de forma nativa, sin R: el motor de bloques que
+comparten con MINT. El `DIABLOWrapper`, que llamaba a R con `rpy2`, queda
+deprecado en favor de `block_splsda`. Ver
+[docs/block.md](docs/block.md) para la API, la matriz de equivalencia, la
+verificación medida y las diferencias intencionales.
+
 ## Example datasets
 
 `pythomics.datasets` packages the example datasets distributed with

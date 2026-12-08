@@ -339,6 +339,11 @@ La convención de signo de los vectores singulares se fija de forma determinista
 (primer elemento no nulo positivo), lo que hace que ajustes repetidos sean
 reproducibles.
 
+El motor de bloques que comparten MINT y los modelos nativos (`internal_mint_block`)
+acepta además un argumento `initialisation`, con los loadings con los que empieza
+cada componente; lo usan los modelos de bloques para reproducir el signo que
+mixOmics sortea al azar. Ver [`docs/block.md`](block.md).
+
 ---
 
 ### Atributos
