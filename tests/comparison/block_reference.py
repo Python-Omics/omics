@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from pythomics.datasets import load_linnerud, load_nutrimouse
+from pythomics.datasets import load_breast_tcga, load_linnerud, load_nutrimouse
 from pythomics.models.block import block_pls, block_plsda, block_spls, block_splsda
 
 # mixOmics initialises the loadings of the block models with an approximate
@@ -23,7 +23,7 @@ from pythomics.models.block import block_pls, block_plsda, block_spls, block_spl
 # arithmetic of the two libraries differs in the last bits, so the variates
 # agree up to 1e-4; see tests/comparison/analyse_block_initialisation.R.
 ATOL = 1e-6
-DATASETS = ("nutrimouse", "linnerud")
+DATASETS = ("nutrimouse", "linnerud", "breast.TCGA")
 
 
 def difference(expected, actual) -> float:
@@ -91,6 +91,22 @@ def linnerud_blocks():
     return blocks, dataset.physiological, None
 
 
+def breast_tcga_blocks():
+    """Return the blocks and the classes of the breast.TCGA data."""
+    dataset = load_breast_tcga()
+    return dataset.train_blocks, dataset.train_subtype
+
+
+def breast_tcga_test_blocks():
+    """Return the blocks of the test data of breast.TCGA.
+
+    The test data hold no proteomics: the prediction is made with a block that
+    is missing.
+    """
+    dataset = load_breast_tcga()
+    return {"mrna": dataset.test_mrna, "mirna": dataset.test_mirna}
+
+
 def initialisation_of(reference: dict) -> list:
     """Return the initialisation that mixOmics used for a model.
 
@@ -127,6 +143,11 @@ def build_models(dataset: str, reference: dict | None = None) -> dict:
         missing = {name: values.copy() for name, values in blocks.items()}
         missing["gene"].iloc[0, 0] = np.nan
         missing["gene"].iloc[5, 3] = np.nan
+        # The modes of the algorithm need the response to be a block of the
+        # data: mixOmics does not extend the number of components when the
+        # response is given apart.
+        with_response = dict(blocks)
+        with_response["Y"] = response
 
         def init(name):
             return None if reference is None else initialisation_of(reference[name])
@@ -147,6 +168,30 @@ def build_models(dataset: str, reference: dict | None = None) -> dict:
                 design=0,
                 mode="regression",
                 initialisation=init("pls_design0"),
+            ),
+            "pls_canonical": block_pls(
+                with_response,
+                indY="Y",
+                ncomp=2,
+                design=1,
+                mode="canonical",
+                initialisation=init("pls_canonical"),
+            ),
+            "pls_invariant": block_pls(
+                with_response,
+                indY="Y",
+                ncomp=2,
+                design=1,
+                mode="invariant",
+                initialisation=init("pls_invariant"),
+            ),
+            "pls_classic": block_pls(
+                with_response,
+                indY="Y",
+                ncomp=2,
+                design=1,
+                mode="classic",
+                initialisation=init("pls_classic"),
             ),
             "spls": block_spls(
                 blocks,
@@ -204,6 +249,22 @@ def build_models(dataset: str, reference: dict | None = None) -> dict:
                 initialisation=init("spls"),
             ),
         }
+    if dataset == "breast.TCGA":
+        blocks, subtype = breast_tcga_blocks()
+
+        def init(name):
+            return None if reference is None else initialisation_of(reference[name])
+
+        return {
+            "splsda": block_splsda(
+                blocks,
+                Y=subtype,
+                ncomp=2,
+                keepX={"mrna": [10, 5], "mirna": [5, 3], "protein": [2, 2]},
+                design=0.1,
+                initialisation=init("splsda"),
+            ),
+        }
     raise ValueError(f"unknown dataset: {dataset!r}")
 
 
@@ -215,8 +276,27 @@ def newdata_blocks(dataset: str) -> dict:
             name: values.iloc[:5]
             for name, values in blocks.items()
         }
+    if dataset == "breast.TCGA":
+        return breast_tcga_test_blocks()
     blocks, _, _ = linnerud_blocks()
     return {name: values.iloc[:4] for name, values in blocks.items()}
+
+
+def missing_newdata_blocks(dataset: str) -> dict:
+    """Return the new samples of one dataset, without one of its blocks."""
+    blocks = newdata_blocks(dataset)
+    if dataset == "nutrimouse":
+        return {"gene": blocks["gene"]}
+    if dataset == "breast.TCGA":
+        # The test data of breast.TCGA hold no proteomics.
+        return blocks
+    return {"exercise": blocks["exercise"]}
+
+
+def reordered_newdata_blocks(dataset: str) -> dict:
+    """Return the new samples of one dataset, with the blocks in another order."""
+    blocks = newdata_blocks(dataset)
+    return {name: blocks[name] for name in reversed(list(blocks))}
 
 
 def check_model(result, reference: dict, label: str) -> list[int]:

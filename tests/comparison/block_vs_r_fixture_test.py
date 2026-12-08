@@ -24,16 +24,19 @@ from block_reference import (
     build_models,
     check_model,
     check_predict,
+    missing_newdata_blocks,
     newdata_blocks,
+    reordered_newdata_blocks,
 )
 
 REFERENCE = Path(__file__).parent / "r_reference"
+FIXTURES = {"nutrimouse": "nutrimouse", "linnerud": "linnerud", "breast.TCGA": "breastTCGA"}
 
 
 def _fixture(name: str) -> dict:
     """Return the fixture of one dataset."""
     return json.loads(
-        (REFERENCE / f"block_{name}.json").read_text(encoding="utf-8")
+        (REFERENCE / f"block_{FIXTURES[name]}.json").read_text(encoding="utf-8")
     )
 
 
@@ -53,9 +56,20 @@ def test_block_predictions_match_r_fixture(dataset):
     fixture = _fixture(dataset)
     models = build_models(dataset, fixture)
     newdata = newdata_blocks(dataset)
+    missing = missing_newdata_blocks(dataset)
+    reordered = reordered_newdata_blocks(dataset)
 
-    for name in ("pls", "spls", "plsda", "splsda"):
-        if name not in models or f"predict_{name}" not in fixture:
+    for key, reference in fixture.items():
+        if not key.startswith("predict_"):
             continue
-        prediction = models[name].predict(newdata)
-        check_predict(prediction, fixture[f"predict_{name}"], f"{dataset} {name}")
+        name = key[len("predict_") :]
+        if name not in models:
+            continue
+        if name.endswith("_missing"):
+            values = missing
+        elif name.endswith("_reordered"):
+            values = reordered
+        else:
+            values = newdata
+        prediction = models[name].predict(values)
+        check_predict(prediction, reference, f"{dataset} {name}")

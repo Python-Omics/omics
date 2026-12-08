@@ -33,6 +33,7 @@ pdf(NULL)
 
 data(nutrimouse, package = "mixOmics")
 data(linnerud, package = "mixOmics")
+data(breast.TCGA, package = "mixOmics")
 
 matrix_to_json <- function(values) {
   lapply(seq_len(nrow(values)), function(row) as.numeric(values[row, ]))
@@ -201,6 +202,28 @@ fit_pls_design0 <- block.pls(
   X_nutri, Y = Y_nutri, ncomp = 2, design = 0, mode = "regression"
 )
 init_pls_design0 <- capture_initialisation()
+## The modes of the algorithm need the response to be a block of the data:
+## mixOmics does not extend the number of components when the response is
+## given apart, and the modes "invariant" and "classic" fail.
+X_nutri_modes <- c(X_nutri, list(Y = Y_nutri))
+capture_env$init <- list()
+set.seed(SEED)
+fit_pls_canonical <- block.pls(
+  X_nutri_modes, indY = 3, ncomp = 2, design = 1, mode = "canonical"
+)
+init_pls_canonical <- capture_initialisation()
+capture_env$init <- list()
+set.seed(SEED)
+fit_pls_invariant <- block.pls(
+  X_nutri_modes, indY = 3, ncomp = 2, design = 1, mode = "invariant"
+)
+init_pls_invariant <- capture_initialisation()
+capture_env$init <- list()
+set.seed(SEED)
+fit_pls_classic <- block.pls(
+  X_nutri_modes, indY = 3, ncomp = 2, design = 1, mode = "classic"
+)
+init_pls_classic <- capture_initialisation()
 capture_env$init <- list()
 set.seed(SEED)
 fit_spls <- block.spls(
@@ -237,6 +260,16 @@ newdata_nutri <- list(
   lipid = as.matrix(nutrimouse$lipid[1:5, 1:20])
 )
 
+## The prediction with a block that is missing and with the blocks in
+## another order.
+newdata_nutri_missing <- list(
+  gene = as.matrix(nutrimouse$gene[1:5, 1:40])
+)
+newdata_nutri_reordered <- list(
+  lipid = as.matrix(nutrimouse$lipid[1:5, 1:20]),
+  gene = as.matrix(nutrimouse$gene[1:5, 1:40])
+)
+
 write_fixture(
   list(
     meta = list(
@@ -261,6 +294,9 @@ write_fixture(
     ),
     pls = capture_block(fit_pls, init_pls),
     pls_design0 = capture_block(fit_pls_design0, init_pls_design0),
+    pls_canonical = capture_block(fit_pls_canonical, init_pls_canonical),
+    pls_invariant = capture_block(fit_pls_invariant, init_pls_invariant),
+    pls_classic = capture_block(fit_pls_classic, init_pls_classic),
     spls = capture_block(fit_spls, init_spls),
     plsda = capture_block(fit_plsda, init_plsda),
     splsda = capture_block(fit_splsda, init_splsda),
@@ -268,7 +304,9 @@ write_fixture(
     predict_pls = capture_predict(fit_pls, newdata_nutri),
     predict_spls = capture_predict(fit_spls, newdata_nutri),
     predict_plsda = capture_predict(fit_plsda, newdata_nutri),
-    predict_splsda = capture_predict(fit_splsda, newdata_nutri)
+    predict_splsda = capture_predict(fit_splsda, newdata_nutri),
+    predict_pls_missing = capture_predict(fit_pls, newdata_nutri_missing),
+    predict_pls_reordered = capture_predict(fit_pls, newdata_nutri_reordered)
   ),
   "block_nutrimouse"
 )
@@ -331,4 +369,76 @@ write_fixture(
     predict_spls = capture_predict(fit_spls_lin, newdata_lin)
   ),
   "block_linnerud"
+)
+
+## ------------------------------------------------------------------ ##
+## breast.TCGA: the example of DIABLO.
+## ------------------------------------------------------------------ ##
+
+X_tcga <- list(
+  mrna = as.matrix(breast.TCGA$data.train$mrna),
+  mirna = as.matrix(breast.TCGA$data.train$mirna),
+  protein = as.matrix(breast.TCGA$data.train$protein)
+)
+subtype_tcga <- breast.TCGA$data.train$subtype
+
+capture_env$init <- list()
+set.seed(SEED)
+fit_splsda_tcga <- block.splsda(
+  X_tcga, Y = subtype_tcga, ncomp = 2, design = 0.1,
+  keepX = list(mrna = c(10, 5), mirna = c(5, 3), protein = c(2, 2))
+)
+init_splsda_tcga <- capture_initialisation()
+
+## The test data of breast.TCGA hold no proteomics: the prediction is made
+## with a block that is missing.
+newdata_tcga <- list(
+  mrna = as.matrix(breast.TCGA$data.test$mrna),
+  mirna = as.matrix(breast.TCGA$data.test$mirna)
+)
+newdata_tcga_reordered <- list(
+  mirna = as.matrix(breast.TCGA$data.test$mirna),
+  mrna = as.matrix(breast.TCGA$data.test$mrna)
+)
+
+write_fixture(
+  list(
+    meta = list(
+      r_version = R.version$version.string,
+      mixomics_version = as.character(packageVersion("mixOmics")),
+      mixomics_commit = "b46a71a431d95435da6578ea4652b5e7dec69132",
+      seed = SEED
+    ),
+    blocks = list(
+      mrna = list(
+        names = as.character(colnames(breast.TCGA$data.train$mrna)),
+        samples = as.character(rownames(breast.TCGA$data.train$mrna))
+      ),
+      mirna = list(
+        names = as.character(colnames(breast.TCGA$data.train$mirna)),
+        samples = as.character(rownames(breast.TCGA$data.train$mirna))
+      ),
+      protein = list(
+        names = as.character(colnames(breast.TCGA$data.train$protein)),
+        samples = as.character(rownames(breast.TCGA$data.train$protein))
+      )
+    ),
+    test_blocks = list(
+      mrna = list(
+        names = as.character(colnames(breast.TCGA$data.test$mrna)),
+        samples = as.character(rownames(breast.TCGA$data.test$mrna))
+      ),
+      mirna = list(
+        names = as.character(colnames(breast.TCGA$data.test$mirna)),
+        samples = as.character(rownames(breast.TCGA$data.test$mirna))
+      )
+    ),
+    classes = levels(subtype_tcga),
+    splsda = capture_block(fit_splsda_tcga, init_splsda_tcga),
+    predict_splsda = capture_predict(fit_splsda_tcga, newdata_tcga),
+    predict_splsda_reordered = capture_predict(
+      fit_splsda_tcga, newdata_tcga_reordered
+    )
+  ),
+  "block_breastTCGA"
 )
