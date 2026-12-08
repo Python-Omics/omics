@@ -396,8 +396,20 @@ assessment = model.perf(folds=4, seed=42)
 print(assessment.measures.head())
 ```
 
-The full description of the measures, of the selection criteria and of the
-intentional differences with mixOmics is in
+The sparse tuning selects the number of variables of every component with a
+grid search that reuses the variables of the previous components, as
+`mixOmics::tune.spls` and `mixOmics::tune.splsda` do:
+
+```python
+selection = tune_spls(
+    dataset.exercise, dataset.physiological, ncomp=2,
+    keep_x_grid=[1, 2, 3], keep_y_grid=[1, 2, 3],
+)
+print(selection.choice_keep_x, selection.choice_keep_y, selection.choice_ncomp)
+```
+
+The full description of the measures, of the selection criteria, of the
+equivalence matrix and of the intentional differences with mixOmics is in
 [`docs/perf_tune.md`](perf_tune.md).
 
 ---

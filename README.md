@@ -71,16 +71,18 @@ print(assessment.measures.head())
 selection = tune_spls(
     dataset.exercise, dataset.physiological, ncomp=2,
     folds_list=[range(0, 5), range(5, 10), range(10, 15), range(15, 20)],
-    keep_x_grid=[1, 2, 3],
+    keep_x_grid=[1, 2, 3], keep_y_grid=[1, 2, 3],
 )
-print(selection.choice_keep_x, selection.choice_ncomp)
+print(selection.choice_keep_x, selection.choice_keep_y, selection.choice_ncomp)
 ```
 
 `perf` and `tune` reproduce the cross-validation of `mixOmics::perf()`,
 `tune.pls`, `tune.spls`, `tune.plsda` and `tune.splsda`, with the confusion
-matrix, the Balanced Error Rate and the AUC utilities. See
-[docs/perf_tune.md](docs/perf_tune.md) for the API, the intentional differences
-with R, and the measured verification.
+matrix, the Balanced Error Rate and the AUC utilities. The folds that
+mixOmics uses can be given explicitly with `folds_list`, which makes the
+comparison against R exact. See [docs/perf_tune.md](docs/perf_tune.md) for the
+API, the equivalence matrix, the intentional differences with R, and the
+measured verification.
 
 ## Quick start: PCA
 
