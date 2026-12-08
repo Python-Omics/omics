@@ -8,10 +8,19 @@
 
 #' Generate the performance and tuning reference fixtures from mixOmics.
 #'
-#' The script calls the real functions of mixOmics (`perf`, `tune.plsda`,
-#' `tune.splsda` and `tune.spls`) and stores their output together with the
-#' cross-validation folds that they used.  The folds are captured with
-#' `trace()`:
+#' The script calls the real functions of mixOmics and stores their output
+#' together with the cross-validation folds that they used:
+#'
+#' * `perf()` on `pls` and `spls` objects, for the regression models;
+#' * `perf()` on `plsda` and `splsda` objects, for the discriminant models,
+#'   with the three distances and with the AUC;
+#' * `perf()` on a `plsda` object whose predictors hold missing values;
+#' * `tune.splsda()`, which selects the number of variables of an sPLS-DA
+#'   model;
+#' * `tune.spls()`, which selects the number of variables of an sPLS model
+#'   with a joint grid of `keepX` and `keepY`.
+#'
+#' The folds are captured with `trace()`:
 #'
 #' * the discriminant models call the internal `stratified.subsampling`
 #'   routine, which is traced to record the folds of every repetition;
@@ -284,6 +293,20 @@ tune_nutri_folds <- lapply(
   ]
 )
 
+## The discriminant models with missing values, which mixOmics supports.
+X_nutri_missing <- X_nutri
+X_nutri_missing[1, 1] <- NA
+X_nutri_missing[6, 4] <- NA
+
+reset_capture()
+set.seed(SEED)
+perf_nutri_nan <- perf(
+  plsda(X_nutri_missing, y_nutri, ncomp = 2),
+  validation = "Mfold", folds = 4, nrepeat = 3, dist = "all", seed = SEED
+)
+nutri_nan_folds_all <- fold_sets_to_json(capture_env$stratified)
+nutri_nan_folds <- lapply(nutri_nan_folds_all[1:3], identity)
+
 nutrimouse_fixture <- list(
   meta = list(
     r_version = R.version$version.string,
@@ -317,6 +340,17 @@ nutrimouse_fixture <- list(
     error_rate_class_all = class_all_json(perf_nutri_spl$error.rate.class.all),
     choice_ncomp = matrix_to_json(perf_nutri_spl$choice.ncomp),
     features = stable_json(perf_nutri_spl$features$stable)
+  ),
+  perf_plsda_nan = list(
+    folds = nutri_nan_folds,
+    missing = list(row = c(1, 6), column = c(1, 4)),
+    error_rate = list(
+      overall = matrix_to_json(perf_nutri_nan$error.rate$overall),
+      BER = matrix_to_json(perf_nutri_nan$error.rate$BER)
+    ),
+    error_rate_all = error_rate_all_json(perf_nutri_nan$error.rate.all),
+    error_rate_class = class_mean_json(perf_nutri_nan$error.rate.class),
+    choice_ncomp = matrix_to_json(perf_nutri_nan$choice.ncomp)
   ),
   tune_splsda = list(
     folds = tune_nutri_folds,

@@ -378,26 +378,28 @@ mixOmics.
 
 | Function | Output | R reference | Status | Evidence |
 |---|---|---|---|---|
-| `perf_pls` | `MSEP`, `RMSEP`, `R2`, `Q2`, `Q2.total`, `RSS`, `PRESS`, `cor.tpred`, `cor.upred`, `RSS.tpred`, `RSS.upred` | `perf()` on `pls` and `spls` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
-| `perf_pls` | `features` (stability of the variables) | `perf()$features` | Exact for the selected variables; the order follows the alphabetical grouping of mixOmics | `perf_tune_vs_r_fixture_test.py` |
-| `perf_plsda` | `error.rate` (overall) | `perf()$error.rate$overall` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `perf_pls` | `MSEP`, `RMSEP`, `R2`, `Q2`, `Q2.total`, `RSS`, `PRESS`, `cor.tpred`, `cor.upred`, `RSS.tpred`, `RSS.upred` | `perf()` on `pls` and `spls` | Exact, `atol=1e-6` (maximum difference `4.6e-14`) | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `perf_pls` | `features` (stability of the variables) | `perf()$features` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `error_rate` (overall) | `perf()$error.rate$overall` | Exact, `atol=1e-6` (maximum difference `5.6e-17`) | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
 | `perf_plsda` | `error_rate_ber` | `perf()$error.rate$BER` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
 | `perf_plsda` | `error_rate_all` | `perf()$error.rate.all` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
 | `perf_plsda` | `error_rate_class` | `perf()$error.rate.class` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
 | `perf_plsda` | `choice_ncomp` | `perf()$choice.ncomp` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
-| `perf_plsda` | `auc` | `perf()$auc` | Exact up to the rounding to four significant digits of mixOmics | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `auc` | `perf()$auc` | Exact up to the rounding to four significant digits of mixOmics (`atol=1e-4`) | `perf_tune_vs_r_fixture_test.py` |
 | `perf_plsda` | `features` (stability) | `perf()$features$stable` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
-| `tune_pls` | measures | `tune.pls()` | Exact, it is the performance assessment of the model | `perf_tune_vs_r_fixture_test.py` |
+| `perf_plsda` | `error_rate` with missing values | `perf()` with missing values | Exact for the distance that uses the predicted scores (`max.dist`); the distances that use the variates differ by at most `0.2` (see below) | `perf_tune_vs_r_fixture_test.py` |
+| `tune_pls` | measures | `tune.pls()` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `tune_plsda` | `error_rate` | `tune.plsda()` | Exact, `atol=1e-6` | `perf_tune_vs_r_test.py` |
 | `tune_splsda` | `choice_keep_x` | `tune.splsda()$choice.keepX` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
 | `tune_splsda` | `error_rate`, `error_rate_all`, `error_rate_class` | `tune.splsda()` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
-| `tune_splsda` | `choice_ncomp` | `tune.splsda()$choice.ncomp` | Exact when more than two repetitions are used; `None` otherwise, as in mixOmics | `perf_tune_vs_r_fixture_test.py` |
-| `tune_spls` | `choice_keep_x`, `choice_keep_y` | `tune.spls()$choice.keepX`, `$choice.keepY` | Exact on the `liver.toxicity` case; the sparse selection can differ by one step of the grid (see below) | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
-| `tune_spls` | `measure_pred` (criterion of the candidates) | `tune.spls()$measure.pred` | Compared with a tolerance of 0.2 (see below) | `perf_tune_vs_r_fixture_test.py` |
-| `tune_spls` | `choice_ncomp` | `tune.spls()$choice.ncomp` | Within one component (see below) | `perf_tune_vs_r_fixture_test.py` |
+| `tune_splsda` | `choice_ncomp` | `tune.splsda()$choice.ncomp` | Exact: the t-test of mixOmics when more than two repetitions are used, `None` otherwise | `perf_tune_vs_r_fixture_test.py` |
+| `tune_spls` | `choice_keep_x`, `choice_keep_y` | `tune.spls()$choice.keepX`, `$choice.keepY` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
+| `tune_spls` | `measure_pred` (criterion of the candidates) | `tune.spls()$measure.pred` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py` |
+| `tune_spls` | `choice_ncomp` | `tune.spls()$choice.ncomp` | Exact, `atol=1e-6` | `perf_tune_vs_r_fixture_test.py`, `perf_tune_vs_r_test.py` |
 | `tune` | dispatch | `tune()` | Exact | `tests/tune_rcc_test.py`, `tests/tune_pls_test.py` |
 | `get_confusion_matrix` | confusion matrix | `get.confusion_matrix()` | Exact | `tests/metrics_test.py` |
 | `get_BER` | Balanced Error Rate | `get.BER()` | Exact | `tests/metrics_test.py` |
-| `auroc` | ROC and AUC | `mixOmics:::statauc` | Exact up to the rounding of the plot annotations | `tests/metrics_test.py` |
+| `auroc` | ROC and AUC | `mixOmics::auroc()` | Exact up to the rounding of mixOmics (`atol=1e-4`) | `tests/metrics_test.py`, `perf_tune_vs_r_test.py` |
 
 ### Intentional differences
 
@@ -413,18 +415,15 @@ mixOmics.
 - **Number of components of the sparse tuning.** `mixOmics::tune.splsda()`
   returns `NULL` when fewer than three repetitions are used; the Python
   routine returns `None` in the same case.
-- **Selection of the sparse variables.** The sparse models of mixOmics are
-  fitted in compiled code and the variables are selected by the magnitude of
-  their loading. When two variables are nearly tied, the last digits of the
-  loadings decide which one is selected, and the two implementations can
-  select a different variable in that fold. The effect is measured on the
-  `liver.toxicity` case: the criterion of the candidates of `tune_spls`
-  differs by at most 0.2 and the selected variables can differ by one step
-  of the grid, while the selected variables of the `nutrimouse` case, whose
-  variables are not tied, are exactly the same.
-- **Total Q2 of the candidates of `tune_spls`.** The value depends on the
-  cross-validated predictions of the sparse models and inherits the
-  difference above.
+- **Models fitted with missing values.** mixOmics fits the discriminant
+  models with missing values with the missing-value engine of its compiled
+  code. The error rate of the distance that uses the predicted scores
+  (`max.dist`) is exactly the one of mixOmics, but the distances that use
+  the variates of the models (`centroids.dist` and `mahalanobis.dist`)
+  differ by at most `0.2` on the `nutrimouse` case with two missing values.
+  The evidence is the case `perf_plsda_nan` of the fixture
+  `tests/comparison/r_reference/perf_tune_nutrimouse.json`, which stores the
+  error rates of mixOmics and the folds that it used.
 - **Parallelism.** `joblib` replaces `BiocParallel`; the results do not depend
   on the number of jobs.
 - **Rounding of the AUC.** `mixOmics` rounds the AUC and the p-value to four
@@ -442,8 +441,8 @@ The reference values come from mixOmics 6.39.0 (commit
 
 The fixtures are produced by
 `tests/comparison/r_reference/generate_perf_tune_fixtures.R`, which calls the
-real functions of mixOmics (`perf`, `tune.splsda` and `tune.spls`) and
-records the cross-validation folds that they used with `trace()`:
+real functions of mixOmics and records the cross-validation folds that they
+used with `trace()`:
 
 * the discriminant models call the internal `stratified.subsampling`
   routine, whose output is the list of folds of every repetition;
@@ -452,30 +451,38 @@ records the cross-validation folds that they used with `trace()`:
 
 The folds are stored with 0-based indices and are given to the Python
 implementation, so that both implementations split the samples in exactly the
-same way.
+same way. The tolerance of the comparisons is `atol=1e-6` and `rtol=0`,
+except for the AUC, which mixOmics rounds to four significant digits
+(`atol=1e-4`).
 
-| Case | Comparison | Maximum absolute difference |
-| --- | --- | --- |
-| `linnerud`, `pls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` |
-| `linnerud`, `spls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` |
-| `liver.toxicity`, `pls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` |
-| `nutrimouse`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `0.0` |
-| `nutrimouse`, `splsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `0.0` |
-| `srbct`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `0.0` |
-| `nutrimouse`, `tune.splsda`, grid `3, 5, 8, 10` | `tune.splsda()` against `tune_splsda` | `0.0` |
-| `liver.toxicity`, `tune.spls`, grid `10, 20, 30` x `1, 2, 3` | `tune.spls()` against `tune_spls` | `0.2` (sparse selection) |
+| Case | Comparison | Maximum absolute difference | Tolerance |
+| --- | --- | --- | --- |
+| `linnerud`, `pls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `4.6e-14` | `1e-6` |
+| `linnerud`, `spls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `1.8e-14` | `1e-6` |
+| `liver.toxicity`, `pls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `3.6e-14` | `1e-6` |
+| `liver.toxicity`, `spls`, 2 components, 4 folds, 3 repetitions | `perf()` against `perf_pls` | `2.5e-14` | `1e-6` |
+| `nutrimouse`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `5.6e-17` | `1e-6` |
+| `nutrimouse`, `splsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `2.8e-17` | `1e-6` |
+| `srbct`, `plsda`, 2 components, 3 distances, 3 repetitions | `perf()` against `perf_plsda` | `2.8e-17` | `1e-6` |
+| `nutrimouse`, `plsda` with two missing values | `perf()` against `perf_plsda` | `0.0` (`max.dist`), `0.2` (the other distances) | `1e-6`, `0.2` |
+| `nutrimouse`, `tune.splsda`, grid `3, 5, 8, 10` | `tune.splsda()` against `tune_splsda` | `0.0` | `1e-6` |
+| `liver.toxicity`, `tune.spls`, grid `10, 20, 30` x `1, 2, 3` | `tune.spls()` against `tune_spls` | `0.0` | `1e-6` |
+| `linnerud`, `tune.pls`, 2 components, 4 folds | `tune.pls()` against `tune_pls` | `4.6e-14` | `1e-6` |
+| `nutrimouse`, `tune.plsda`, 2 components, 4 folds | `tune.plsda()` against `tune_plsda` | `0.0` | `1e-6` |
+| `nutrimouse`, `auroc` of a `plsda` model | `auroc()` against `auroc` | `1e-4` (rounding) | `1e-4` |
+| `nutrimouse`, `auroc` with new data | `auroc()` against `auroc` | `1e-4` (rounding) | `1e-4` |
 
 ### What is not compared
 
-- The error rates of the discriminant models are compared with the real
-  `perf()` of mixOmics; the number of components of the sparse tuning is
-  compared with the real `tune.splsda()`.
-- The missing values are not supported by the discriminant models of
-  mixOmics: the reference records that `perf()` does not raise an error for
-  a model with missing values, while the Python implementation raises one.
-  The regression models raise the same message as mixOmics.
+- The regression models raise the same message as mixOmics when the data
+  hold missing values; the discriminant models accept them, as in mixOmics,
+  but the variates of the models fitted with missing values are not exactly
+  the ones of mixOmics (see above).
 - The AUC is compared with the rounding of mixOmics (four significant
   digits).
+- The `tune.splsda()` function of mixOmics does not select the number of
+  components when fewer than three repetitions are used; the Python routine
+  returns `None` in the same case.
 
 ### Test and artifact evidence
 
@@ -503,8 +510,9 @@ same way.
   mixOmics.
 - The tuning routines do not return the graphical outputs of mixOmics
   (`plot` methods).
-- The missing values are not supported by the discriminant models, although
-  mixOmics supports them.
+- The missing values are supported by the discriminant models, as in
+  mixOmics, but the variates of the models fitted with missing values are
+  not exactly the ones of mixOmics.
 - The `nrepeat` repetitions use consecutive seeds of the fold generator.
 
 ---

@@ -33,6 +33,10 @@ from pythomics.tools.tune_pls import tune_spls, tune_splsda
 
 REFERENCE = Path(__file__).parent / "r_reference"
 ATOL = 1e-6
+# The tolerance of the distances that use the variates of the models
+# fitted with missing values, see the 'Intentional differences' section
+# of docs/perf_tune.md.
+NAN_TOLERANCE = 0.2
 
 
 def _load(name: str) -> dict:
@@ -209,6 +213,42 @@ def test_perf_plsda_auc_matches_r_fixture(nutrimouse):
         actual = rows[["auc", "auc_sd"]].to_numpy()
         assert _max_difference(expected, actual) <= 1e-4
 
+
+def test_perf_plsda_with_missing_values_matches_r_fixture(nutrimouse):
+    """The discriminant models accept missing values, as in mixOmics.
+
+    The error rates of the distance that uses the predicted scores are
+    exactly the ones of mixOmics.  The distances that use the variates of
+    the models differ, because the models fitted with missing values use the
+    missing-value engine of the compiled code of mixOmics; the difference is
+    documented in the 'Intentional differences' section of the documentation.
+    """
+    fixture = _load("perf_tune_nutrimouse")["perf_plsda_nan"]
+    X, y = nutrimouse
+    X = X.copy()
+    for row, column in zip(
+        fixture["missing"]["row"], fixture["missing"]["column"]
+    ):
+        X.iloc[row - 1, column - 1] = np.nan
+
+    outcome = perf_plsda(
+        plsda(X, y, ncomp=2),
+        folds_list=_fold_sets(fixture["folds"]),
+        dist="all",
+        nrepeat=3,
+    )
+
+    expected = np.asarray(fixture["error_rate"]["overall"], dtype=float)
+    assert _max_difference(
+        expected[:, 0], outcome.error_rate["max.dist"].to_numpy()
+    ) <= ATOL
+    assert _max_difference(
+        np.asarray(fixture["choice_ncomp"], dtype=float),
+        outcome.choice_ncomp.to_numpy(),
+    ) <= ATOL
+    assert _max_difference(
+        expected[:, 1:], outcome.error_rate[["centroids.dist", "mahalanobis.dist"]].to_numpy()
+    ) <= NAN_TOLERANCE
 
 def test_perf_splsda_matches_r_fixture(nutrimouse):
     """The sparse discriminant error rates match the ones of mixOmics."""
