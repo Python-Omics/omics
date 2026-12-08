@@ -587,7 +587,7 @@ Notable differences:
 | Tuning | `tune_rcc` | `tune.rcc` | Grid/LOO exact; `Mfold` RNG differs by design | `tune_rcc` tests |
 | Generic dispatcher | `tune` | `tune` | `method="rcc"`, `"pls"`, `"spls"`, `"plsda"`, `"splsda"` | `tune_rcc_test.py`, `tune_pls_test.py` |
 | Explained variance | `explained_variance` | `mixOmics:::explained_variance` | Exact | `rcc_methods_test.py` |
-| Network / arrow plots | not ported | `network.rcc`, `plotArrow.rcc` | Out of scope (X1) | — |
+| Network / arrow plots | `network`, `plot_arrow` | `network`, `plotArrow` | Similarity matrix, edges and coordinates exact; the layout of the graph differs | Fixture and live R tests |
 
 ---
 
@@ -676,6 +676,12 @@ Notable differences:
 - **Plots:** return matplotlib `(fig, ax)`; they do not replicate mixOmics'
   `lattice`/`ggplot2` styles. Confidence ellipses (`plot_indiv(ellipse=True)`)
   use R's exact coordinates but are drawn with matplotlib.
+- **Network:** `network()` reproduces the similarity matrix, the edges and
+  their weights of `mixOmics::network`, but the layout of the graph is the
+  spring layout of `networkx` and not the one of `igraph`; the colours of the
+  edges use the same ramp, and a channel can differ by one unit.
+- **Arrows:** `plot_arrow()` reproduces the coordinates of
+  `mixOmics::plotArrow`; the arrows are drawn with matplotlib.
 - **`Mfold` RNG:** with the same seed, R and NumPy permutations differ; pass
   0-based `folds_list` to compare against R.
 - **`tune_rcc`:** ties select the first `expand.grid` cell; R would return a

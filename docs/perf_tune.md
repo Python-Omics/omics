@@ -43,6 +43,7 @@ The reference implementation is mixOmics **6.39.0**, commit
   - [`get_confusion_matrix`](#get_confusion_matrix)
   - [`get_BER`](#get_ber)
   - [`auroc`](#auroc)
+- [Graphical outputs](#graphical-outputs)
 - [Algorithm and R compatibility](#algorithm-and-r-compatibility)
   - [Equivalence matrix](#equivalence-matrix)
   - [Intentional differences](#intentional-differences)
@@ -241,7 +242,9 @@ rate is selected, as in mixOmics.
 | `error_rate` | Mean overall error rate per component and distance. |
 | `error_rate_ber` | Mean Balanced Error Rate per component and distance. |
 | `error_rate_sd` | Standard deviation of the error rate. |
+| `error_rate_ber_sd` | Standard deviation of the balanced error rate. |
 | `error_rate_all` | Error rate of every repetition, per distance. |
+| `error_rate_ber_all` | Balanced error rate of every repetition, per distance. |
 | `error_rate_class` | Mean per-class error rate, per distance. |
 | `error_rate_class_all` | Per-class error rate of every repetition. |
 | `predict` | Predicted scores per component. |
@@ -369,6 +372,33 @@ component) and `comp` (the class of every component).
 The thresholds are the midpoints between consecutive scores and the AUC is
 computed with the trapezoidal rule, as in the internal `statauc` routine of
 mixOmics.
+
+---
+
+## Graphical outputs
+
+The `plot` methods of the assessment and of the tuning of mixOmics are
+implemented in [`docs/plots.md`](plots.md):
+
+```python
+from pythomics.visualizations import plot_perf, plot_tune
+
+assessment = perf_pls(model, folds=4, nrepeat=3, seed=42)
+outcome = assessment.plot(criterion="Q2")     # the same as plot_perf(assessment)
+
+tuning = tune_splsda(X, y, ncomp=2, keep_x_grid=[3, 5, 8, 10], measure="BER")
+outcome = tuning.plot()                       # the same as plot_tune(tuning)
+```
+
+- `plot_perf` draws the mean of every measure of the assessment and its
+  deviation, one panel per feature, and the error rate of every measure and
+  distance of a discriminant model.
+- `plot_tune` draws the error rate of every candidate of a discriminant
+  tuning and the criterion of every candidate of a regression tuning.
+
+The values that the figures draw are the ones of the result objects, and they
+are compared with the summaries of mixOmics in
+[`docs/plots.md`](plots.md#verification).
 
 ---
 
@@ -525,8 +555,13 @@ except for the AUC, which mixOmics rounds to four significant digits
   always over the samples.
 - The `invariant` mode is not supported by the performance assessment, as in
   mixOmics.
-- The tuning routines do not return the graphical outputs of mixOmics
-  (`plot` methods).
+- **Known debt:** the error rates of the candidates of `tune_splsda` fitted
+  with missing values are compared with a tolerance of `0.05`, and their
+  per-class error rates are not compared, because the sign of the second
+  latent variable of the sparse models can differ from the one of R. The
+  explanation is in
+  [Intentional differences](#intentional-differences); it has not changed
+  with the new plots.
 - The `nrepeat` repetitions use consecutive seeds of the fold generator.
 
 ---

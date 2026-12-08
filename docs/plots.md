@@ -10,6 +10,11 @@ works for every model of the library:
 | `plotVar(object, ...)` | `plot_var(model, ...)` |
 | `plotLoadings(object, ...)` | `plot_loadings(model, ...)` |
 | `selectVar(object, comp)` | `model.select_var(comp)` / `model.selectVar(comp)` |
+| `background.predict(object, ...)` | `background_predict(model, ...)` |
+| `plot(perf_object, criterion)` | `plot_perf(result, criterion)` / `result.plot()` |
+| `plot(tune_object, ...)` | `plot_tune(result, ...)` / `result.plot()` |
+| `network(object, ...)` | `network(model, ...)` / `model.network()` |
+| `plotArrow(object, ...)` | `plot_arrow(model, ...)` / `model.plot_arrow()` |
 | `color.mixo(n)` | `pythomics.visualizations.mixo_colors(n)` |
 | `ellipse::ellipse(...)` | `pythomics.visualizations.ellipse_coordinates(...)` |
 | `plotIndiv.rcc`, `plotVar.rcc`, `plotLoadings.rcc` | `RCCResult.plot_indiv()`, `RCCResult.plot_var()`, `RCCResult.plot_loadings()` |
@@ -29,10 +34,16 @@ that were drawn, so the figures can be verified instead of only looked at.
   - [`plot_indiv`](#plot_indiv)
   - [`plot_var`](#plot_var)
   - [`plot_loadings`](#plot_loadings)
+  - [`background_predict`](#background_predict)
+  - [`plot_perf`](#plot_perf)
+  - [`plot_tune`](#plot_tune)
+  - [`network`](#network)
+  - [`plot_arrow`](#plot_arrow)
   - [`PlotResult`](#plotresult)
   - [`select_var`](#select_var)
 - [Model support](#model-support)
 - [Algorithm and R compatibility](#algorithm-and-r-compatibility)
+- [Intentional differences](#intentional-differences)
 - [Equivalence matrix](#equivalence-matrix)
 - [Verification](#verification)
 - [Limitations and out of scope](#limitations-and-out-of-scope)
@@ -50,10 +61,15 @@ pip install -e ".[viz]"
 ```python
 from pythomics.visualizations import (
     PlotResult,
+    background_predict,
     ellipse_coordinates,
     mixo_colors,
+    network,
+    plot_arrow,
     plot_indiv,
     plot_loadings,
+    plot_perf,
+    plot_tune,
     plot_var,
 )
 ```
@@ -257,6 +273,165 @@ class PlotResult:
 The object can be unpacked as `fig, ax = plot_indiv(model)`, and
 `result.coordinates` and `result.contributions` are shortcuts of the data.
 
+### `background_predict`
+
+```python
+background_predict(
+    model,
+    comp_predicted=1,
+    dist="max.dist",
+    xlim=None,
+    ylim=None,
+    resolution=100,
+)
+```
+
+Predicts the background of a discriminant model, as
+`mixOmics::background.predict` does. A grid is simulated over the space of
+the variates of the predictors, and every point of the grid is assigned to a
+class, so that the sample plot can show the region that the model predicts for
+each class.
+
+- `comp_predicted`: the component whose classes are used to draw the regions.
+- `dist`: `"max.dist"` (the class whose prediction is the largest),
+  `"centroids.dist"` (the class whose centroid is the closest) or
+  `"mahalanobis.dist"` (the class whose centroid is the closest in the
+  Mahalanobis metric of the class).
+- `xlim` and `ylim`: the limits of the grid; the range of the variates,
+  scaled by `1.2`, is used by default.
+- `resolution`: the number of points of the grid per dimension.
+
+The result is a `BackgroundPredict` with the keys `"grid"` (the points of the
+grid), `"classes"` (the class of every point, one column per component),
+`"polygons"` (the boundary of the region of every class), `"increment"`,
+`"xlim"`, `"ylim"`, `"dist"` and `"comp_predicted"`.
+
+The background is drawn by `plot_indiv`:
+
+```python
+background = background_predict(model, comp_predicted=2, resolution=20)
+outcome = plot_indiv(model, background=background)
+```
+
+### `plot_perf`
+
+```python
+plot_perf(
+    result,
+    criterion="MSEP",
+    measure=("all",),
+    dist=("all",),
+    overlay="all",
+    sd=None,
+    colors=None,
+    ax=None,
+    figsize=(8.0, 6.0),
+    title=None,
+)
+```
+
+Draws the performance of a cross-validation, as the `plot` method of the
+`perf` objects of mixOmics does.
+
+- The regression models draw one panel per feature, with the mean of the
+  measure on the y axis and the number of components on the x axis. The
+  deviation of the repetitions is drawn when the assessment was repeated at
+  least three times. The `Q2` criteria draw the limit of `0.0975` of
+  mixOmics, and the `cor` criteria limit the y axis to the interval that
+  contains zero and one.
+- The discriminant models draw the error rate of every measure and every
+  distance. `overlay="all"` draws every series on the same panel,
+  `overlay="measure"` draws one panel per distance and `overlay="dist"` one
+  panel per measure.
+
+The data of the plot are the keys `"measures"` (the plotted values of the
+regression models), `"error_rate"`, `"error_rate_sd"`, `"measures"`,
+`"dist"` and `"components"` (the discriminant models).
+
+### `plot_tune`
+
+```python
+plot_tune(
+    result,
+    measure=None,
+    optimal=True,
+    sd=None,
+    colors=None,
+    ax=None,
+    figsize=(8.0, 6.0),
+    title=None,
+)
+```
+
+Draws the result of a tuning, as the `plot` method of the `tune` objects of
+mixOmics does.
+
+- The discriminant models draw the error rate of every candidate, with one
+  line per component, on a logarithmic x axis. The selected candidate is
+  marked, as mixOmics does when the tuning was repeated at least three times.
+- The regression models draw the criterion of every candidate: a bubble per
+  combination of `keepX` and `keepY` when both vary, and a line per component
+  when only one of them varies.
+
+The data of the plot are the keys `"error_rate"`, `"error_rate_sd"`,
+`"components"`, `"legend"` and `"optimum"` (the discriminant models), and
+`"measure_pred"`, `"layout"`, `"keep"`, `"measure"` and `"optimum"` (the
+regression models).
+
+### `network`
+
+```python
+network(
+    model,
+    comp=None,
+    cutoff=0.0,
+    colors=None,
+    node_colors=None,
+    seed=42,
+    ax=None,
+    figsize=(10.0, 10.0),
+    title=None,
+)
+```
+
+Draws the network of the variables of the two blocks of a model, as
+`mixOmics::network` does. The similarity matrix is the product of the
+correlations of the two blocks with the sum of their variates (the canonical
+models) or with the variates of the predictors (the regression models). The
+edges whose absolute weight is below `cutoff` are not drawn, and the nodes
+without an edge are removed.
+
+The data of the plot are the keys `"M"` (the similarity matrix), `"nodes"`,
+`"edges"` (with the weight and the colour of every edge), `"cutoff"` and
+`"breaks"`.
+
+### `plot_arrow`
+
+```python
+plot_arrow(
+    model,
+    comp=(1, 2),
+    group=None,
+    colors=None,
+    ind_names=True,
+    ind_names_position="start",
+    arrow_offset=0.04,
+    point_size=2.0,
+    ax=None,
+    figsize=(8.0, 6.0),
+    title=None,
+)
+```
+
+Draws the arrows between the two blocks of a model, as
+`mixOmics::plotArrow` does. Every sample is drawn twice, once in the space of
+the variates of the predictors and once in the space of the variates of the
+outcome, and the two points are joined with an arrow. Both spaces are scaled
+to the centre of the unit square, as R does.
+
+The data of the plot are the key `"arrows"`, with the coordinates of both
+ends of every arrow, the group of every sample and its colour.
+
 ### `select_var`
 
 The variable selection of the models follows the shapes of R:
@@ -277,12 +452,16 @@ model.selectVar(comp=1)       # the R spelling
 
 ## Model support
 
-| Model | `plot_indiv` | `plot_var` | `plot_loadings` | `select_var` |
-| --- | --- | --- | --- | --- |
-| `pca` | Yes | Yes | Yes | Yes |
-| `pls`, `spls` | Yes | Yes | Yes | Yes |
-| `plsda`, `splsda` | Yes | Yes (block `X`) | Yes | Yes |
-| `rcc` | Yes | Yes | No (`selectVar` is missing in R) | Yes |
+| Model | `plot_indiv` | `plot_var` | `plot_loadings` | `select_var` | `background_predict` |
+| --- | --- | --- | --- | --- | --- |
+| `pca` | Yes | Yes | Yes | Yes | No |
+| `pls`, `spls` | Yes | Yes | Yes | Yes | No |
+| `plsda`, `splsda` | Yes | Yes (block `X`) | Yes | Yes | Yes |
+| `rcc` | Yes | Yes | No (`selectVar` is missing in R) | Yes | No |
+
+The `plot_perf` and `plot_tune` functions draw the results of the
+cross-validation and of the model selection of the PLS family, and `network`
+and `plot_arrow` draw the canonical models.
 
 ---
 
@@ -315,6 +494,50 @@ model.selectVar(comp=1)       # the R spelling
   largest or the smallest contribution colours the point.
 - **Selection.** The variables are selected with the same criterion as R, and
   they are ordered by their loading.
+- **Predicted background.** The grid is simulated over the range of the
+  variates of the predictors, scaled by `1.2`, with one step per
+  `resolution`; the class of every point is the one of the largest
+  prediction, of the closest centroid or of the closest centroid in the
+  Mahalanobis metric of the class. The region of every class is the boundary
+  of the points that the class predicts, with the algorithm of R.
+- **Performance and tuning.** The performance plot draws the mean and the
+  deviation of every measure of the assessment, and the tuning plot draws the
+  error rate of every candidate. The selected candidate of a tuning is only
+  marked when the tuning was repeated at least three times, as in R.
+- **Network.** The similarity matrix of the canonical models is the product of
+  the correlations of the two blocks with the sum of their variates; the edges
+  keep the weight of the matrix and the colour of the bin of the weight, with
+  the ramp `color.GreenRed(100)` of mixOmics.
+- **Arrows.** The variates of every block are scaled to the interval
+  `[0, 1]` and moved to the centre of the unit square, and the arrows start
+  and end `4%` of their length before the points, as in R.
+
+---
+
+## Intentional differences
+
+- **Rendering.** The figures are drawn with `matplotlib`, so the axes, the
+  legends, the titles and the annotations are not identical to the `ggplot2`
+  figures of R; the data that were drawn are identical.
+- **Default representation space.** `plot_indiv` draws the `"multi"` space by
+  default, that is, one panel per block. `mixOmics::plotIndiv` draws the
+  `"X-variate"` space by default for a discriminant model; use
+  `rep_space="X-variate"` to obtain the same figure.
+- **Names of the loadings.** The plain loading plot of mixOmics names the
+  variables of the regression models with their position (`"1"`, `"2"`, …);
+  `plot_loadings` returns their names, and the values that are drawn are the
+  ones of R.
+- **Layout of the network.** The layout of the graph is the spring layout of
+  `networkx` with a fixed seed; the layout of R is the one of `igraph`. The
+  similarity matrix, the list of the edges, their weights and their colours
+  are the ones of R.
+- **Colours of the network.** The ramp `color.GreenRed(100)` is interpolated
+  in the CIELAB space, as in R, but the arithmetic of the two libraries is not
+  the same: the channels of a colour can differ by one unit.
+- **Marking of the optimum.** The selected candidate of a tuning is marked
+  only when the tuning was repeated at least three times, as in R.
+- **Legend of the tuning.** The legend of the components of the discriminant
+  tuning uses the labels of R (`"1"`, `"1 to 2"`, …).
 
 ---
 
@@ -326,12 +549,20 @@ model.selectVar(comp=1)       # the R spelling
 | Sample groups and colours | `plotIndiv` | `plot_indiv` | Exact |
 | Confidence ellipses | `coord.ellipse` | `ellipse_coordinates` | Exact at `atol=1e-6` |
 | Centroids | `plotIndiv` | `plot_indiv` | Exact at `atol=1e-6` |
+| Predicted background | `background.predict` | `background_predict` | Exact at `atol=1e-6` |
 | Variable correlations | `plotVar` | `plot_var` | Exact at `atol=1e-6` |
 | Variable selection of the circles | `plotVar` | `plot_var` | Exact |
 | Loading importance | `plotLoadings` | `plot_loadings` | Exact at `atol=1e-6` |
 | Contribution of a class | `plotLoadings` | `plot_loadings` | Exact at `atol=1e-6` |
 | Class of a variable | `plotLoadings` | `plot_loadings` | Exact |
 | Selected variables | `selectVar` | `select_var` | Exact |
+| Performance measures | `plot.perf.pls.mthd` | `plot_perf` | Exact at `atol=1e-6` |
+| Error rates and their deviation | `plot.perf.plsda.mthd` | `plot_perf` | Exact at `atol=1e-6` |
+| Criterion of the candidates | `plot.tune.spls` | `plot_tune` | Exact at `atol=1e-6` |
+| Error rate of the candidates | `plot.tune.splsda` | `plot_tune` | Exact at `atol=1e-6` |
+| Similarity matrix of the network | `network` | `network` | Exact at `atol=1e-6` |
+| Edges of the network | `network` | `network` | Exact |
+| Coordinates of the arrows | `plotArrow` | `plot_arrow` | Exact at `atol=1e-6` |
 | Axes, legends and aesthetics | `ggplot2` | `matplotlib` | Different rendering |
 
 ---
@@ -351,16 +582,79 @@ pytest tests/comparison/plots_vs_r_test.py -q -m r_oracle
 - The oracle test regenerates the fixtures with the installed mixOmics and
   compares them again; it is skipped when R or mixOmics is not available.
 
+### Maximum difference per dataset, model and output
+
+The table reports the maximum absolute difference between the value of R and
+the value of Python of every output, as the executed notebook measures it.
+Every value is far below the declared tolerance of `1e-6`.
+
+| Dataset | Model | `indiv` | `indiv_xy` | `var` | `loadings` | `loadings_contrib` | `selectvar` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `linnerud` | `pls` | 2.4e-15 | 2.9e-15 | 3.3e-16 | 5.6e-17 | — | 1.1e-16 |
+| `linnerud` | `rcc` | 4.0e-15 | 2.5e-15 | 5.0e-16 | — | — | — |
+| `nutrimouse` | `plsda` | 2.3e-15 | 1.8e-15 | 3.3e-16 | 1.4e-16 | 1.1e-15 | 1.4e-16 |
+| `nutrimouse` | `splsda` | 5.3e-15 | 2.9e-15 | 3.9e-16 | 7.8e-16 | 7.8e-16 | 7.8e-16 |
+| `nutrimouse` | `pca` | 2.5e-14 | 2.5e-14 | 6.7e-16 | 3.3e-16 | — | 3.3e-16 |
+| `srbct` | `plsda` | 5.7e-15 | 3.3e-15 | 5.6e-16 | 1.7e-16 | 1.4e-15 | 1.7e-16 |
+| `srbct` | `splsda` | 4.7e-15 | 2.7e-15 | 9.4e-16 | 1.2e-15 | 1.2e-15 | 1.2e-15 |
+| `liver.toxicity` | `pca` | 1.8e-15 | 1.8e-15 | 5.6e-16 | 3.1e-16 | — | 3.1e-16 |
+| `multidrug` | `pca` | 2.7e-15 | 2.7e-15 | 2.2e-16 | 1.1e-16 | — | 1.1e-16 |
+
+### Sign differences
+
+The comparison of the plots is done **without** aligning the signs: every
+value is compared with the value of R as it is. **No sign flip was measured**
+on any of the outputs, on any of the five datasets: the largest difference is
+`2.5e-14` and it comes from the principal components of the `nutrimouse`
+lipids. The variables of the loading plot and the loadings of the `PCA` of
+`liver.toxicity` have the same sign as the ones of R.
+
+### The predicted background, the network and the arrows
+
+The predicted background, the similarity matrix of the network, the list of
+its edges and the coordinates of the arrows are compared with the fixtures of
+the same generator, with the tolerance of `atol=1e-6`:
+
+| Output | Dataset | Maximum difference |
+| --- | --- | --- |
+| Grid of the background | `nutrimouse` | 2.7e-15 |
+| Class of every point of the grid | `nutrimouse` | Exact |
+| Region of every class | `nutrimouse` | 2.7e-15 |
+| Similarity matrix of the network | `linnerud` | 4.4e-16 |
+| Edges of the network | `linnerud` | 4.4e-16 |
+| Coordinates of the arrows | `linnerud` | 6.7e-16 |
+
+### The performance and the tuning
+
+The values that the performance and the tuning plots draw are compared with
+the summaries that the `perf` and the `tune` objects of R return:
+
+| Output | Dataset | Maximum difference |
+| --- | --- | --- |
+| Measures of the regression performance | `linnerud` | 1.4e-14 |
+| Measures of the regression performance | `liver.toxicity` | 2.2e-14 |
+| Error rates of the discriminant performance | `nutrimouse`, `srbct` | 6.8e-17 |
+| Criterion of the regression tuning | `liver.toxicity` | 4.2e-16 |
+| Error rate of the discriminant tuning | `nutrimouse` | 6.8e-17 |
+
 The executed notebook
 [`plots_r_vs_python.ipynb`](../tests/comparison/plots_r_vs_python.ipynb)
-reports the maximum absolute difference of every dataset, model and output:
-the largest one is `2.5e-14`, that is, far below the declared tolerance of
-`1e-6`.
+reports the maximum absolute difference of every dataset, model and output,
+and shows the figures of R next to the figures of Python.
 
 ```bash
 python tests/comparison/plots_r_vs_python.py
 jupyter nbconvert --to notebook --execute --inplace tests/comparison/plots_r_vs_python.ipynb
 ```
+
+### Examples
+
+The figures below are produced by the commands of this page, with the
+`nutrimouse` lipids and a PLS-DA model.
+
+| Sample plot with its confidence ellipses | Sample plot with the predicted background | Correlation circle | Loading plot |
+| --- | --- | --- | --- |
+| ![Sample plot](images/plot_indiv_da.png) | ![Predicted background](images/plot_indiv_da_background.png) | ![Correlation circle](images/plot_var_da.png) | ![Loading plot](images/plot_loadings_da.png) |
 
 ---
 
@@ -375,8 +669,10 @@ jupyter nbconvert --to notebook --execute --inplace tests/comparison/plots_r_vs_
   [`upstream_issue_plotLoadings_rcc.md`](upstream_issue_plotLoadings_rcc.md).
 - `plot_indiv` does not draw the ellipses of the groups with fewer than two
   samples, and it does not draw the legend of the empty levels.
-- The `cim`, `network`, `biplot`, `arrow` and the other mixOmics figures are
-  not part of this API.
+- The `network` function does not support the discriminant models, whose
+  outcome is a factor, and the `plot_arrow` function does not support them
+  either, as in R.
+- The `cim`, `biplot` and the other mixOmics figures are not part of this API.
 - `plot_pca` of `pythomics.visualizations.scatter` is a `seaborn` wrapper for
   a quick look at a data frame; it is not the generic sample plot of this
   page.
@@ -391,6 +687,9 @@ jupyter nbconvert --to notebook --execute --inplace tests/comparison/plots_r_vs_
 | `Cutoff value very high for the components ... No variable was selected.` | Every variable has a correlation below `cutoff`. | Lower the cutoff. |
 | `no applicable method for 'selectVar' applied to an object of class "rcc"` | `plot_loadings` was called on a canonical model. | Use `plot_var`, or register `selectVar.rcc` in R. |
 | `unknown block: 'Z'` | `block` is not a block of the model. | Use `"X"` or `"Y"`. |
+| `'background_predict' can only be calculated for 'plsda' and 'splsda' models` | The model is not a discriminant model. | Use `plsda` or `splsda`. |
+| `Choose one of the three following distances` | `dist` is not one of the three distances of R. | Use `"max.dist"`, `"centroids.dist"` or `"mahalanobis.dist"`. |
+| `You have chosen a high cutoff value of ...` | The cutoff is above the maximum of the similarity matrix. | Lower the cutoff. |
 | The legend of a discriminant model is empty | The classes were not kept as a factor. | Pass the outcome as a `pandas.Categorical`. |
 
 ---
@@ -398,9 +697,11 @@ jupyter nbconvert --to notebook --execute --inplace tests/comparison/plots_r_vs_
 ## References
 
 1. mixOmics R package: `plotIndiv()`, `plotVar()`, `plotLoadings()`,
-   `selectVar()` and `color.mixo()`.
+   `selectVar()`, `background.predict()`, `network()`, `plotArrow()`,
+   `color.mixo()` and the `plot` methods of the `perf` and `tune` objects.
 2. mixOmics vignettes: *Integrating multiple data sets with the `mixOmics`
    package*.
 3. R `ellipse::ellipse.default()`, the formula of the confidence ellipses.
-4. mixOmics source: `R/methods_pls.R`, `R/methods_rcc.R` and
-   `R/internal.R` (`.cor_orthogonalised`).
+4. mixOmics source: `R/methods_pls.R`, `R/methods_rcc.R`, `R/network.R`,
+   `R/plotArrow.R`, `R/background.predict.R` and `R/internal.R`
+   (`.cor_orthogonalised`).
