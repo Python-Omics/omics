@@ -493,6 +493,10 @@ except for the AUC, which mixOmics rounds to four significant digits
 - `tests/comparison/perf_tune_vs_r_test.py` compares the Python results with
   a live R session (`pytest -m r_oracle`), recording the folds that mixOmics
   uses.
+- `tests/comparison/r_reference/analyse_sparse_selection.R` and
+  `tests/comparison/analyse_sparse_selection.py` record the variables that
+  the sparse models select in every fold of the tuning and the magnitudes of
+  the loadings of the dense model, which is the criterion of the selection.
 - `tests/comparison/perf_tune_r_vs_python.py` and its notebook
   `tests/comparison/perf_tune_r_vs_python.ipynb` run both implementations and
   write the comparison tables and the plots to
