@@ -33,6 +33,7 @@ dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 ## The figures are saved with their own device; the default one is discarded
 ## so that no file is written in the working directory.
+options(device = function(...) grDevices::pdf(NULL))
 pdf(NULL)
 
 save_plot <- function(plot, name) {

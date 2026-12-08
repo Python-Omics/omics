@@ -46,6 +46,7 @@ data/
 .pytest_cache/
 .coverage
 htmlcov/
+Rplots*.pdf
 
 # -- Secretos y Variables de Entorno --
 .env

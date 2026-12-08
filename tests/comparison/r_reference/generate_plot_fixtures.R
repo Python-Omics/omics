@@ -28,7 +28,9 @@ output_dir <- if (length(args) >= 1) {
 
 SEED <- 42L
 
-## The plots are not drawn: the device is discarded.
+## The plots are not drawn: the device is discarded.  The default device is
+## also discarded, so that no file is written in the working directory.
+options(device = function(...) grDevices::pdf(NULL))
 pdf(NULL)
 
 ## mixOmics 6.39.0 does not register a method of 'selectVar' for the
