@@ -102,8 +102,10 @@ def test_perf_plsda_reports_the_error_rates(classification_data):
     ]
     assert list(outcome.error_rate.index) == ["comp1", "comp2"]
     assert ((outcome.error_rate >= 0) & (outcome.error_rate <= 1)).all().all()
-    assert outcome.error_rate_class.shape == (5, 2)
-    assert outcome.choice_ncomp.shape == (1, 3)
+    assert list(outcome.error_rate_ber.columns) == list(outcome.error_rate.columns)
+    assert outcome.error_rate_class["max.dist"].shape == (5, 2)
+    assert list(outcome.choice_ncomp.index) == ["overall", "BER"]
+    assert outcome.choice_ncomp.shape == (2, 3)
 
 
 def test_perf_plsda_rejects_a_single_sample_class(classification_data):

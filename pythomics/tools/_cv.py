@@ -103,6 +103,165 @@ def validate_folds_list(folds_list: Iterable[Any], n: int) -> list[np.ndarray]:
     return folds
 
 
+def stratified_folds(labels: Any, folds: int, rng: np.random.Generator) -> list[np.ndarray]:
+    """Build stratified folds with the algorithm of mixOmics.
+
+    The internal ``stratified.subsampling`` routine of mixOmics permutes the
+    samples of every level, splits them into groups and shuffles the order of
+    the groups; the folds are then the union of the group of every level. The
+    sizes of the folds therefore differ from the sizes of a plain round-robin
+    stratification.
+
+    Parameters
+    ----------
+    labels : array-like
+        The class of every sample.
+    folds : int
+        Number of folds.
+    rng : numpy.random.Generator
+        The random generator used to permute the samples and the groups.
+
+    Returns
+    -------
+    list of numpy.ndarray
+        One array of omitted indices per fold.
+    """
+    classes = np.asarray(labels)
+    groups = []
+    for level in np.unique(classes):
+        members = np.flatnonzero(classes == level)
+        permutation = rng.permutation(members)
+        n_groups = min(folds, members.size)
+        parts = np.array_split(permutation, n_groups)
+        order = rng.permutation(n_groups)
+        groups.append([parts[index] for index in order])
+    result = []
+    for fold in range(folds):
+        indices = []
+        for level_groups in groups:
+            if fold < len(level_groups):
+                indices.extend(level_groups[fold].tolist())
+        result.append(np.asarray(indices, dtype=int))
+    return result
+
+
+def _is_partition(value: Any) -> bool:
+    """Return whether the value is a single partition of indices."""
+    if isinstance(value, np.ndarray):
+        return value.ndim == 1
+    if isinstance(value, (list, tuple)):
+        return len(value) > 0 and all(
+            isinstance(item, (int, np.integer)) for item in value
+        )
+    return False
+
+
+def _partition_depth(spec: Any) -> int:
+    """Return the number of list levels above the partitions."""
+    if _is_partition(spec):
+        return 0
+    items = list(spec)
+    if len(items) == 0:
+        return 0
+    return 1 + _partition_depth(items[0])
+
+
+def resolve_folds(
+    spec: Any,
+    n: int,
+    shape: Sequence[str] = ("repetition",),
+    counts: dict | None = None,
+) -> dict | None:
+    """Resolve a nested fold specification.
+
+    The specification is a nested sequence whose innermost level holds the
+    partitions of one fold group.  It provides the last levels of ``shape``;
+    the missing outer levels are broadcast.
+
+    Parameters
+    ----------
+    spec : sequence or None
+        The nested specification of the folds.
+    n : int
+        Number of observations.
+    shape : sequence of str, default=("repetition",)
+        The levels of the specification, from the outer to the inner one.
+    counts : dict, optional
+        The number of groups of every level; the levels that are not given
+        default to one.
+
+    Returns
+    -------
+    list or None
+        The nested folds of every level of ``shape``, or ``None`` when no
+        explicit folds were given.
+    """
+    if spec is None:
+        return None
+    counts = dict(counts or {})
+    depth = _partition_depth(spec)
+    if depth > len(shape) + 1:
+        raise ValueError(
+            f"'folds_list' is nested {depth} levels deep but only "
+            f"{len(shape) + 1} levels are expected."
+        )
+    provided = set(shape[len(shape) - (depth - 1) :]) if depth else set()
+
+    def walk(node: Any, level: int):
+        if level == len(shape):
+            return validate_folds_list(node, n)
+        name = shape[level]
+        if name in provided:
+            return [walk(item, level + 1) for item in node]
+        size = int(counts.get(name, 1))
+        return [walk(node, level + 1) for _ in range(size)]
+
+    return walk(spec, 0)
+
+
+def normalize_folds_list(
+    folds_list: Iterable[Any] | None,
+    n: int,
+    n_components: int = 1,
+) -> list[list[np.ndarray]] | None:
+    """Return the explicit folds of every component.
+
+    The explicit folds can be given in two ways: a flat list of partitions,
+    which is reused by every component, or a nested list with one entry per
+    component, which is the structure used by mixOmics when it draws new
+    folds for every component.
+
+    Parameters
+    ----------
+    folds_list : iterable or None
+        The explicit partitions.
+    n : int
+        Number of observations.
+    n_components : int, default=1
+        Number of components that need folds.
+
+    Returns
+    -------
+    list of list of numpy.ndarray or None
+        The partitions of every component, or ``None`` when no explicit folds
+        were given.
+    """
+    if folds_list is None:
+        return None
+    entries = list(folds_list)
+    if len(entries) == 0:
+        raise ValueError("'folds_list' must contain at least one fold.")
+    if _is_partition_list(entries[0]):
+        if len(entries) != n_components:
+            raise ValueError(
+                "'folds_list' must contain one entry per component: expected "
+                f"{n_components}, got {len(entries)}."
+            )
+        return [validate_folds_list(entry, n) for entry in entries]
+    shared = validate_folds_list(entries, n)
+    return [shared for _ in range(n_components)]
+
+
 def make_folds(
     validation: str = "Mfold",
     folds: int | Sequence[Any] | None = 10,
@@ -127,9 +286,8 @@ def make_folds(
         Explicit partitions of 0-based indices; they take priority over
         ``folds`` and over the random generator.
     labels : array-like, optional
-        Class labels used to stratify the folds. mixOmics does not stratify
-        its M-fold partitions, so this is an extension that is off by
-        default.
+        Class labels used to stratify the folds with the algorithm of
+        ``stratified.subsampling`` of mixOmics.
 
     Returns
     -------
@@ -158,20 +316,11 @@ def make_folds(
         raise ValueError("Invalid number of folds.")
 
     rng = np.random.default_rng(seed)
-    permutation = rng.permutation(n)
     if labels is None:
-        # R: split(sample(1:nr), rep(1:M, length=nr)) -> perm[i::M].
+        # R: split(sample(seq_len(nr)), rep(seq_len(M), length=nr)) -> perm[i::M].
+        permutation = rng.permutation(n)
         return [permutation[index::number] for index in range(number)]
-
-    classes = np.asarray(labels)
-    folds_out = []
-    for index in range(number):
-        selected = []
-        for level in np.unique(classes):
-            candidates = np.flatnonzero(classes == level)
-            selected.append(candidates[index % candidates.size])
-        folds_out.append(np.asarray(selected, dtype=int))
-    return folds_out
+    return stratified_folds(labels, number, rng)
 
 
 def make_repeated_folds(

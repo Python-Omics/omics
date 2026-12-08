@@ -104,8 +104,7 @@ def test_tune_plsda_selects_the_components(classification_data):
 
     outcome = tune_plsda(X, y, ncomp=2, folds_list=folds)
 
-    assert outcome.choice_keep_x is None
-    assert 1 <= outcome.choice_ncomp <= 2
+    assert 1 <= int(outcome.choice_ncomp.loc["overall", "max.dist"]) <= 2
     assert list(outcome.error_rate.columns) == [
         "max.dist",
         "centroids.dist",
@@ -130,7 +129,21 @@ def test_tune_splsda_selects_variables_and_components(classification_data):
     for values in outcome.choice_keep_x.values():
         assert len(values) == 2
         assert all(value in (5, 10) for value in values)
-    assert 1 <= outcome.choice_ncomp <= 2
+    assert outcome.error_rate.shape == (2, 2)
+    assert outcome.error_rate_class.shape == (5, 2)
+
+
+def test_tune_splsda_reuses_the_selected_variables(classification_data):
+    """Every component of the sparse tuning reuses the previous selection."""
+    X, y = classification_data
+    folds = [np.arange(0, 10), np.arange(10, 20), np.arange(20, 30), np.arange(30, 40)]
+
+    outcome = tune_splsda(X, y, ncomp=2, folds_list=folds, keep_x_grid=[5, 10])
+
+    # The grid is sorted and every component selects one of its values.
+    assert list(outcome.error_rate.index) == ["5", "10"]
+    for values in outcome.choice_keep_x.values():
+        assert all(value in (5, 10) for value in values)
 
 
 def test_generic_tune_dispatches_to_every_method(regression_data):

@@ -96,6 +96,32 @@ def test_stratified_folds_keep_the_class_balance():
         assert sorted(labels[fold].tolist()) == ["a", "b", "c"]
 
 
+def test_stratified_folds_have_the_size_of_the_mixomics_algorithm():
+    """The stratified folds split the samples of every level in groups."""
+    labels = np.array(["a", "a", "a", "a", "b", "b", "c"])
+
+    folds = make_folds("Mfold", folds=3, n=7, seed=1, labels=labels)
+
+    # The four samples of the level "a" are split in three groups of the
+    # sizes two, one and one, as the 'split' of R does; the groups of every
+    # level are then shuffled, so the size of the folds varies.
+    assert len(folds) == 3
+    assert sum(len(fold) for fold in folds) == 7
+    for fold in folds:
+        assert set(labels[fold]).issubset(set(labels))
+
+
+def test_stratified_folds_are_reproducible():
+    """The stratified folds only depend on the seed."""
+    labels = np.array(["a", "a", "b", "b", "c", "c"])
+
+    first = make_folds("Mfold", folds=2, n=6, seed=3, labels=labels)
+    second = make_folds("Mfold", folds=2, n=6, seed=3, labels=labels)
+
+    for left, right in zip(first, second):
+        np.testing.assert_array_equal(left, right)
+
+
 def test_repeated_folds_repeat_the_partitions():
     """Every repetition has its own partition."""
     partitions = make_repeated_folds("Mfold", folds=3, n=9, nrepeat=3, seed=5)

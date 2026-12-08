@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from pythomics.models.pls import spls, splsda
-from pythomics.tools._cv import make_folds, match_arg
+from pythomics.tools._cv import make_folds, match_arg, resolve_folds
 from pythomics.tools.metrics import DISTANCES, get_BER, get_confusion_matrix
 
 logger = logging.getLogger(__name__)
@@ -77,13 +77,16 @@ class PerfPLSDAResult:
     Attributes
     ----------
     error_rate : pandas.DataFrame
-        Mean error rate per component (rows) and distance (columns).
+        Mean overall error rate per component (rows) and distance (columns).
+    error_rate_ber : pandas.DataFrame
+        Mean Balanced Error Rate per component and distance.
     error_rate_sd : pandas.DataFrame
         Standard deviation of the error rate per component and distance.
     error_rate_all : pandas.DataFrame
         Error rate of every repetition.
-    error_rate_class : pandas.DataFrame
-        Mean per-class error rate for the ``"overall"`` measure.
+    error_rate_class : dict
+        Mean per-class error rate for the ``"overall"`` measure, per
+        distance.
     error_rate_class_all : dict
         Per-class error rate of every repetition and distance.
     predict : dict
@@ -101,9 +104,10 @@ class PerfPLSDAResult:
     """
 
     error_rate: pd.DataFrame
+    error_rate_ber: pd.DataFrame
     error_rate_sd: pd.DataFrame
     error_rate_all: pd.DataFrame
-    error_rate_class: pd.DataFrame
+    error_rate_class: dict
     error_rate_class_all: dict
     predict: dict
     classes: dict
@@ -119,7 +123,7 @@ class PerfPLSDAResult:
                 "Error rate (overall):",
                 self.error_rate.to_string(),
                 "Error rate (BER):",
-                self.error_rate_class.to_string(),
+                self.error_rate_ber.to_string(),
                 "Selected number of components:",
                 self.choice_ncomp.to_string(),
             ]
@@ -131,6 +135,7 @@ class PerfPLSDAResult:
         """Return the error rates and the selected components."""
         return {
             "error_rate": self.error_rate,
+            "error_rate_ber": self.error_rate_ber,
             "error_rate_sd": self.error_rate_sd,
             "error_rate_all": self.error_rate_all,
             "error_rate_class": self.error_rate_class,
@@ -153,10 +158,28 @@ def _validated_matrix(values, name: str) -> np.ndarray:
 
 
 def _variable_mask(matrix: np.ndarray) -> np.ndarray:
-    """Return the mask of the columns with a non-zero variance."""
+    """Return the mask of the columns with a non-zero variance.
+
+    The internal ``MCVfold`` routine of mixOmics removes the columns whose
+    variance is exactly zero on the training rows of every fold.
+    """
     if matrix.shape[0] < 2:
         return np.ones(matrix.shape[1], dtype=bool)
-    return np.asarray(np.var(matrix, axis=0, ddof=1) > np.finfo(float).eps)
+    return np.asarray(np.var(matrix, axis=0, ddof=1) > 0)
+
+
+def _nzv_mask(matrix: np.ndarray) -> np.ndarray:
+    """Return the mask of the columns that are kept by the regression CV.
+
+    The cross-validation of the regression models removes the columns whose
+    variance on the training rows is not larger than the machine epsilon, as
+    the internal ``.perf.mixo_pls_cv`` routine of mixOmics does.
+    """
+    if matrix.shape[0] < 2:
+        return np.ones(matrix.shape[1], dtype=bool)
+    return np.asarray(
+        np.var(matrix, axis=0) > np.finfo(float).eps
+    )
 
 
 def _column_correlations(left: np.ndarray, right: np.ndarray) -> np.ndarray:
@@ -263,8 +286,8 @@ def _perf_pls_cv(result, X: np.ndarray, Y: np.ndarray, folds) -> dict:
         test_y = Y[omitted].copy()
 
         for component in range(n_components):
-            variable_x = _variable_mask(train_x)
-            variable_y = _variable_mask(train_y)
+            variable_x = _nzv_mask(train_x)
+            variable_y = _nzv_mask(train_y)
             keep_x_component = int(keep_x[component])
             keep_y_component = int(keep_y[component])
             if keep_x_component > int(variable_x.sum()):
@@ -391,6 +414,21 @@ def _measure_rows(
     ]
 
 
+def _sorted_stability(values: np.ndarray, names: np.ndarray) -> pd.Series:
+    """Return the stability of the variables sorted as mixOmics sorts them.
+
+    The internal routines of mixOmics group the stability by variable name,
+    which sorts the variables alphabetically, and then sort the values in
+    decreasing order with ``sort(..., decreasing = TRUE)``, which keeps the
+    alphabetical order of the variables that are tied.
+    """
+    values = np.asarray(values, dtype=float)
+    names = np.asarray(names)
+    alphabetical = np.argsort(names, kind="stable")
+    order = alphabetical[np.argsort(-values[alphabetical], kind="stable")]
+    return pd.Series(values[order], index=names[order])
+
+
 def perf_pls(
     result,
     validation: str = "Mfold",
@@ -458,14 +496,22 @@ def perf_pls(
     target_names = np.asarray(result.names["colnames"]["Y"])
     partitions = []
     repetitions = nrepeat
+    if validation == "loo" and repetitions != 1:
+        logger.warning(
+            "Leave-One-Out validation does not need to be repeated: "
+            "'nrepeat' is set to '1'."
+        )
+        repetitions = 1
+    explicit = resolve_folds(
+        folds_list,
+        n_samples,
+        shape=("repetition",),
+        counts={"repetition": repetitions},
+    )
     for repetition in range(repetitions):
-        if validation == "loo" and repetitions != 1:
-            logger.warning(
-                "Leave-One-Out validation does not need to be repeated: "
-                "'nrepeat' is set to '1'."
-            )
-            repetitions = 1
-            break
+        if explicit is not None:
+            partitions.append(explicit[repetition])
+            continue
         repetition_seed = None if seed is None else seed + repetition
         partitions.append(
             make_folds(
@@ -473,7 +519,7 @@ def perf_pls(
                 folds=folds,
                 n=n_samples,
                 seed=repetition_seed,
-                folds_list=folds_list,
+                folds_list=None,
             )
         )
     if validation == "loo":
@@ -640,17 +686,15 @@ def perf_pls(
         stacked_y = np.mean(np.stack(stability_y, axis=0), axis=0)
         features = {
             "stability.X": {
-                f"comp{index + 1}": pd.Series(
-                    stacked_x[:, index],
-                    index=np.asarray(result.names["colnames"]["X"]),
-                ).sort_values(ascending=False)
+                f"comp{index + 1}": _sorted_stability(
+                    stacked_x[:, index], np.asarray(result.names["colnames"]["X"])
+                )
                 for index in range(stacked_x.shape[1])
             },
             "stability.Y": {
-                f"comp{index + 1}": pd.Series(
-                    stacked_y[:, index],
-                    index=np.asarray(result.names["colnames"]["Y"]),
-                ).sort_values(ascending=False)
+                f"comp{index + 1}": _sorted_stability(
+                    stacked_y[:, index], np.asarray(result.names["colnames"]["Y"])
+                )
                 for index in range(stacked_y.shape[1])
             },
         }
@@ -672,7 +716,7 @@ def _error_rates(truth, predicted, levels) -> tuple[float, float, np.ndarray]:
     """Return the overall error rate, the BER and the per-class error rates.
 
     The per-class error follows mixOmics: the number of samples of a class
-    that were misclassified divided by the total number of samples.
+    that were misclassified divided by the number of samples of the class.
     """
     table = get_confusion_matrix(
         pd.Categorical(truth, categories=levels), predicted=predicted
@@ -681,9 +725,13 @@ def _error_rates(truth, predicted, levels) -> tuple[float, float, np.ndarray]:
     total = values.sum()
     overall = float(1.0 - np.trace(values) / total) if total else float("nan")
     ber = get_BER(table)
-    per_class = (values.sum(axis=1) - np.diag(values)) / total if total else np.full(
-        len(levels), np.nan
-    )
+    class_totals = values.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        per_class = np.where(
+            class_totals > 0,
+            (class_totals - np.diag(values)) / class_totals,
+            np.nan,
+        )
     return overall, ber, per_class
 
 
@@ -771,14 +819,22 @@ def perf_plsda(
 
     partitions = []
     repetitions = nrepeat
+    if validation == "loo" and repetitions != 1:
+        logger.warning(
+            "Leave-One-Out validation does not need to be repeated: "
+            "'nrepeat' is set to '1'."
+        )
+        repetitions = 1
+    explicit = resolve_folds(
+        folds_list,
+        n_samples,
+        shape=("repetition",),
+        counts={"repetition": repetitions},
+    )
     for repetition in range(repetitions):
-        if validation == "loo" and repetitions != 1:
-            logger.warning(
-                "Leave-One-Out validation does not need to be repeated: "
-                "'nrepeat' is set to '1'."
-            )
-            repetitions = 1
-            break
+        if explicit is not None:
+            partitions.append(explicit[repetition])
+            continue
         repetition_seed = None if seed is None else seed + repetition
         partitions.append(
             make_folds(
@@ -786,7 +842,7 @@ def perf_plsda(
                 folds=folds,
                 n=n_samples,
                 seed=repetition_seed,
-                folds_list=folds_list,
+                folds_list=None,
             )
         )
     if validation == "loo":
@@ -794,6 +850,7 @@ def perf_plsda(
         repetitions = 1
 
     error_rate_all = np.zeros((n_components, len(distances), repetitions))
+    error_rate_ber_all = np.zeros((n_components, len(distances), repetitions))
     error_rate_sd = np.zeros((n_components, len(distances)))
     error_rate_class_all = {
         distance: np.zeros((len(classes), n_components, repetitions))
@@ -813,17 +870,23 @@ def perf_plsda(
         for fold in repetition_folds:
             omitted = np.asarray(fold, dtype=int)
             keep = np.setdiff1d(np.arange(n_samples), omitted)
+            variable = _variable_mask(X[keep])
+            train_x = X[keep][:, variable]
             for component in range(1, n_components + 1):
+                values = [
+                    min(int(value), int(variable.sum()))
+                    for value in keep_x[:component]
+                ]
                 model = splsda(
-                    X[keep],
+                    train_x,
                     truth[keep],
                     ncomp=component,
-                    keep_x=[int(value) for value in keep_x[:component]],
+                    keep_x=values,
                     scale=bool(result.scale),
                     tol=float(result.tol),
                     max_iter=int(result.max_iter),
                 )
-                predicted = model.predict(X[omitted], dist="all")
+                predicted = model.predict(X[omitted][:, variable], dist="all")
                 for index, distance in enumerate(distances):
                     labels = predicted["class"][distance]
                     predicted_classes[distance][omitted, repetition, component - 1] = (
@@ -834,21 +897,28 @@ def perf_plsda(
                 ][:, :, component - 1]
                 if sparse:
                     selected = model.select_var(comp=component)
+                    names = np.asarray(model.names["colnames"]["X"])
+                    if "X" in selected:
+                        chosen_names = selected["X"]["name"]
+                    else:
+                        chosen_names = selected["name"]
                     stability[:, component - 1] += np.isin(
-                        np.asarray(model.names["colnames"]["X"]), selected["X"]["name"]
-                    ) / len(repetition_folds)
+                        names, chosen_names
+                    ) / (len(repetition_folds) * repetitions)
 
         for index, distance in enumerate(distances):
             for component in range(1, n_components + 1):
-                overall, _, per_class = _error_rates(
+                overall, ber, per_class = _error_rates(
                     truth,
                     predicted_classes[distance][:, repetition, component - 1],
                     classes,
                 )
                 error_rate_all[component - 1, index, repetition] = overall
+                error_rate_ber_all[component - 1, index, repetition] = ber
                 error_rate_class_all[distance][:, component - 1, repetition] = per_class
 
     error_rate = error_rate_all.mean(axis=2)
+    error_rate_ber = error_rate_ber_all.mean(axis=2)
     error_rate_sd = error_rate_all.std(axis=2, ddof=1) if repetitions > 1 else np.zeros(
         (n_components, len(distances))
     )
@@ -858,15 +928,16 @@ def perf_plsda(
     }
 
     choice_ncomp = {}
-    for distance_index, distance in enumerate(distances):
-        rates = error_rate_all[:, distance_index, :]
-        if repetitions > 2 and n_components > 1:
-            choice_ncomp[distance] = _t_test_process(
-                rates, alpha=signif_threshold
-            )
-        else:
-            means = rates.mean(axis=1)
-            choice_ncomp[distance] = int(np.argmin(means)) + 1
+    for measure, values in (("overall", error_rate_all), ("BER", error_rate_ber_all)):
+        for distance_index, distance in enumerate(distances):
+            rates = values[:, distance_index, :]
+            if repetitions > 2 and n_components > 1:
+                choice_ncomp[(measure, distance)] = _t_test_process(
+                    rates.T, alpha=signif_threshold
+                )
+            else:
+                means = rates.mean(axis=1)
+                choice_ncomp[(measure, distance)] = int(np.argmin(means)) + 1
 
     auc_frame = None
     if auc:
@@ -884,11 +955,13 @@ def perf_plsda(
                         float(values.comp["Comp1"][class_name].auc)
                     )
             for class_name in classes:
+                values = np.asarray(per_class[class_name], dtype=float)
                 rows.append(
                     {
                         "comp": component,
                         "class": class_name,
-                        "auc": float(np.mean(per_class[class_name])),
+                        "auc": float(values.mean()),
+                        "auc_sd": float(values.std(ddof=1)) if values.size > 1 else float("nan"),
                     }
                 )
         auc_frame = pd.DataFrame(rows)
@@ -897,10 +970,12 @@ def perf_plsda(
     if sparse:
         features = {
             "stable": {
-                f"comp{component + 1}": pd.Series(
-                    stability[:, component],
-                    index=np.asarray(result.names["colnames"]["X"]),
-                ).sort_values(ascending=False)
+                f"comp{component + 1}": _sorted_stability(
+                    stability[stability[:, component] > 0, component],
+                    np.asarray(result.names["colnames"]["X"])[
+                        stability[:, component] > 0
+                    ],
+                )
                 for component in range(n_components)
             }
         }
@@ -910,39 +985,48 @@ def perf_plsda(
         index=[f"comp{index + 1}" for index in range(n_components)],
         columns=distances,
     )
+    error_rate_ber_frame = pd.DataFrame(
+        error_rate_ber,
+        index=[f"comp{index + 1}" for index in range(n_components)],
+        columns=distances,
+    )
     error_rate_sd_frame = pd.DataFrame(
         error_rate_sd,
         index=[f"comp{index + 1}" for index in range(n_components)],
         columns=distances,
     )
-    error_rate_all_frame = pd.DataFrame(
-        error_rate_all.reshape(-1, len(distances)),
-        index=[
-            f"comp{component + 1}" for component in range(n_components)
-        ] * repetitions,
-        columns=distances,
-    )
-    error_rate_class_frame = pd.DataFrame(
-        error_rate_class[distances[0]],
-        index=classes,
-        columns=[f"comp{index + 1}" for index in range(n_components)],
-    )
+    error_rate_all_frame = {
+        distance: pd.DataFrame(
+            error_rate_all[:, index, :],
+            index=[f"comp{component + 1}" for component in range(n_components)],
+            columns=[f"nrep{repetition + 1}" for repetition in range(repetitions)],
+        )
+        for index, distance in enumerate(distances)
+    }
+    error_rate_class_frame = {
+        distance: pd.DataFrame(
+            error_rate_class[distance],
+            index=classes,
+            columns=[f"comp{index + 1}" for index in range(n_components)],
+        )
+        for distance in distances
+    }
     choice_ncomp_frame = pd.DataFrame(
-        [[choice_ncomp[distance] for distance in distances]],
-        index=["overall"],
+        [
+            [choice_ncomp[(measure, distance)] for distance in distances]
+            for measure in ("overall", "BER")
+        ],
+        index=["overall", "BER"],
         columns=distances,
     )
     return PerfPLSDAResult(
         error_rate=error_rate_frame,
+        error_rate_ber=error_rate_ber_frame,
         error_rate_sd=error_rate_sd_frame,
         error_rate_all=error_rate_all_frame,
         error_rate_class=error_rate_class_frame,
         error_rate_class_all={
-            distance: pd.DataFrame(
-                error_rate_class_all[distance].mean(axis=2),
-                index=classes,
-                columns=[f"comp{index + 1}" for index in range(n_components)],
-            )
+            distance: error_rate_class_all[distance]
             for distance in distances
         },
         predict={
@@ -972,10 +1056,14 @@ def perf_plsda(
 def _t_test_process(error_rates: np.ndarray, alpha: float = 0.01) -> int:
     """Select the number of components with the one-sided t-test of mixOmics.
 
+    The test compares the error rate of the current best component with the
+    error rate of the next one and keeps the next component when the
+    improvement is significant.
+
     Parameters
     ----------
-    error_rates : numpy.ndarray of shape (n_components, n_repetitions)
-        Error rate of every component and repetition.
+    error_rates : numpy.ndarray of shape (n_repetitions, n_components)
+        Error rate of every repetition and component.
     alpha : float, default=0.01
         Significance level of the test.
 
@@ -990,7 +1078,7 @@ def _t_test_process(error_rates: np.ndarray, alpha: float = 0.01) -> int:
         return 1
     optimum = 1
     candidate = 2
-    while optimum < error_rates.shape[0] and candidate <= error_rates.shape[0]:
+    while optimum < error_rates.shape[1] and candidate <= error_rates.shape[1]:
         first = error_rates[:, optimum - 1]
         second = error_rates[:, candidate - 1]
         with np.errstate(invalid="ignore", divide="ignore"):
