@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from pythomics.datasets import (
+    load_diverse_16S,
     load_liver_toxicity,
     load_multidrug,
     load_nutrimouse,
@@ -24,7 +25,7 @@ from pythomics.tools.spca import spca
 from pythomics.tools.tune_pca import tune_pca, tune_spca
 
 ATOL = 1e-6
-DATASETS = ("multidrug", "liver", "srbct", "nutrimouse")
+DATASETS = ("multidrug", "liver", "srbct", "nutrimouse", "diverse16S")
 LIVER_GENES = sorted(set(list(range(1, 121)) + list(range(500, 561)) + list(range(1200, 1261))))
 SRBCT_GENES = sorted(set(list(range(1, 121)) + list(range(400, 461)) + list(range(900, 961))))
 
@@ -96,11 +97,42 @@ def build_models(dataset: str) -> dict:
     if dataset == "liver":
         block, _ = liver_block()
         group = groups(len(block), 3)
+        multilevel = np.repeat(np.arange(len(block) // 2), 2)
         return {
             "spca": (spca(block, ncomp=2, keepX=[10, 5]), group),
+            "spca_unscaled": (
+                spca(block, ncomp=2, keepX=[10, 5], scale=False),
+                group,
+            ),
+            "spca_multilevel": (
+                spca(block, ncomp=2, keepX=[10, 5], multilevel=multilevel),
+                group,
+            ),
             "ipca": (ipca(block, ncomp=2), group),
+            "ipca_parallel": (ipca(block, ncomp=2, mode="parallel"), group),
+            "ipca_exp": (ipca(block, ncomp=2, fun="exp"), group),
+            "ipca_ncomp3": (ipca(block, ncomp=3), group),
             "sipca": (sipca(block, ncomp=2, keepX=[10, 5]), group),
+            "sipca_parallel": (
+                sipca(block, ncomp=2, keepX=[10, 5], mode="parallel"),
+                group,
+            ),
+            "sipca_exp": (sipca(block, ncomp=2, keepX=[10, 5], fun="exp"), group),
+            "sipca_ncomp3": (
+                sipca(block, ncomp=3, keepX=[10, 5, 5]),
+                group,
+            ),
             "tune_pca": (tune_pca(block, ncomp=3), group),
+        }
+    if dataset == "diverse16S":
+        data = load_diverse_16S()
+        block = data.data_TSS
+        group = groups(len(block), 2)
+        return {
+            "spca_clr": (
+                spca(block, ncomp=2, keepX=[10, 5], logratio="CLR"),
+                group,
+            ),
         }
     if dataset == "srbct":
         data = load_srbct()

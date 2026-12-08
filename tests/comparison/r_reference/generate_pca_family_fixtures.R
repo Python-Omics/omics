@@ -215,11 +215,32 @@ group_liv <- factor(rep(c("a", "b", "c"), length.out = nrow(X_liv)))
 set.seed(SEED)
 fit_spca_liv <- spca(X_liv, ncomp = 2, keepX = c(10, 5))
 set.seed(SEED)
+fit_spca_liv_unscaled <- spca(X_liv, ncomp = 2, keepX = c(10, 5), scale = FALSE)
+set.seed(SEED)
 fit_ipca_liv <- ipca(X_liv, ncomp = 2)
+set.seed(SEED)
+fit_ipca_liv_parallel <- ipca(X_liv, ncomp = 2, mode = "parallel")
+set.seed(SEED)
+fit_ipca_liv_exp <- ipca(X_liv, ncomp = 2, fun = "exp")
+set.seed(SEED)
+fit_ipca_liv_three <- ipca(X_liv, ncomp = 3)
 set.seed(SEED)
 fit_sipca_liv <- sipca(X_liv, ncomp = 2, keepX = c(10, 5))
 set.seed(SEED)
+fit_sipca_liv_parallel <- sipca(X_liv, ncomp = 2, keepX = c(10, 5), mode = "parallel")
+set.seed(SEED)
+fit_sipca_liv_exp <- sipca(X_liv, ncomp = 2, keepX = c(10, 5), fun = "exp")
+set.seed(SEED)
+fit_sipca_liv_three <- sipca(X_liv, ncomp = 3, keepX = c(10, 5, 5))
+set.seed(SEED)
 fit_tune_pca_liv <- tune.pca(X_liv, ncomp = 3)
+
+## The multilevel design repeats the measurements of every subject.
+multilevel_liv <- factor(rep(seq_len(nrow(X_liv) %/% 2), each = 2))
+set.seed(SEED)
+fit_spca_liv_multilevel <- spca(
+  X_liv, ncomp = 2, keepX = c(10, 5), multilevel = multilevel_liv
+)
 
 capture_env$spca_rows <- list()
 set.seed(SEED)
@@ -234,8 +255,18 @@ write_fixture(
     group = levels(group_liv),
     genes = liver_genes - 1L,
     spca = capture_pca_model(fit_spca_liv, group = group_liv),
+    spca_unscaled = capture_pca_model(fit_spca_liv_unscaled, group = group_liv),
+    spca_multilevel = capture_pca_model(
+      fit_spca_liv_multilevel, group = group_liv
+    ),
     ipca = capture_ipca_model(fit_ipca_liv, group = group_liv),
+    ipca_parallel = capture_ipca_model(fit_ipca_liv_parallel, group = group_liv),
+    ipca_exp = capture_ipca_model(fit_ipca_liv_exp, group = group_liv),
+    ipca_ncomp3 = capture_ipca_model(fit_ipca_liv_three, group = group_liv),
     sipca = capture_ipca_model(fit_sipca_liv, group = group_liv),
+    sipca_parallel = capture_ipca_model(fit_sipca_liv_parallel, group = group_liv),
+    sipca_exp = capture_ipca_model(fit_sipca_liv_exp, group = group_liv),
+    sipca_ncomp3 = capture_ipca_model(fit_sipca_liv_three, group = group_liv),
     tune_pca = capture_tune_pca(fit_tune_pca_liv),
     tune_spca = fit_tune_spca_liv
   ),
@@ -283,6 +314,28 @@ write_fixture(
     tune_pca = capture_tune_pca(fit_tune_pca_nutri)
   ),
   "pca_family_nutrimouse"
+)
+
+## ------------------------------------------------------------------ ##
+## diverse.16S: the sparse model with the log-ratio transformation.
+## ------------------------------------------------------------------ ##
+
+data(diverse.16S, package = "mixOmics")
+X_16s <- as.matrix(diverse.16S$data.TSS)
+group_16s <- factor(rep(c("a", "b"), length.out = nrow(X_16s)))
+
+set.seed(SEED)
+fit_spca_16s <- spca(
+  X_16s, ncomp = 2, keepX = c(10, 5), logratio = "CLR"
+)
+
+write_fixture(
+  list(
+    meta = meta,
+    group = levels(group_16s),
+    spca_clr = capture_pca_model(fit_spca_16s, group = group_16s)
+  ),
+  "pca_family_diverse16S"
 )
 
 untrace_spca()

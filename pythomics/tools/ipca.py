@@ -381,7 +381,7 @@ def ipca(
         scores, index=prepared["names"]["sample"], columns=component_names
     )
     proportions = explained_variance(values, scores, ncomp)
-    mixing = np.linalg.solve(weights @ weights.T, weights).T
+    mixing = np.linalg.solve(weights @ weights.T, weights)
 
     return IPCAResult(
         X=values,
@@ -541,7 +541,7 @@ def sipca(
         scores, index=prepared["names"]["sample"], columns=component_names
     )
     proportions = explained_variance(values, scores, ncomp)
-    mixing = np.linalg.solve(weights @ weights.T, weights).T
+    mixing = np.linalg.solve(weights @ weights.T, weights)
 
     return SIPCAResult(
         X=values,

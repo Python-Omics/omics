@@ -51,6 +51,7 @@ FIXTURES = {
     "liver": "liver_toxicity",
     "srbct": "srbct",
     "nutrimouse": "nutrimouse",
+    "diverse16S": "diverse16S",
 }
 
 
@@ -111,52 +112,64 @@ def _close_figures():
 def test_spca_matches_live_r(dataset, live_fixtures):
     """The sparse model matches the live mixOmics objects."""
     fixture = live_fixtures[dataset]
-    model, group = build_models(dataset)["spca"]
+    for name, (model, group) in build_models(dataset).items():
+        if not name.startswith("spca"):
+            continue
+        reference = fixture[name]
+        check_model(model, reference, f"{dataset} {name}")
 
-    check_model(model, fixture["spca"], f"{dataset} spca")
-
-    outcome = plot_indiv(model, group=group, comp=(1, 2), ellipse=True, centroid=True)
-    check_indiv(outcome, fixture["spca"]["plots"]["indiv"], f"{dataset} spca")
-    outcome = plot_var(model, comp=(1, 2))
-    check_var(outcome, fixture["spca"]["plots"]["var"], f"{dataset} spca")
-    outcome = plot_loadings(model, comp=(1, 2))
-    check_loadings(outcome, fixture["spca"]["plots"]["loadings"], f"{dataset} spca")
-    for name, comp in (("selectvar", 1), ("selectvar2", 2)):
-        check_select_var(
-            model.select_var(comp=comp),
-            fixture["spca"]["plots"][name],
-            f"{dataset} spca {name}",
+        outcome = plot_indiv(
+            model, group=group, comp=(1, 2), ellipse=True, centroid=True
         )
+        check_indiv(outcome, reference["plots"]["indiv"], f"{dataset} {name}")
+        outcome = plot_var(model, comp=(1, 2))
+        check_var(outcome, reference["plots"]["var"], f"{dataset} {name}")
+        outcome = plot_loadings(model, comp=(1, 2))
+        check_loadings(outcome, reference["plots"]["loadings"], f"{dataset} {name}")
+        for plot, comp in (("selectvar", 1), ("selectvar2", 2)):
+            check_select_var(
+                model.select_var(comp=comp),
+                reference["plots"][plot],
+                f"{dataset} {name} {plot}",
+            )
 
 
 def test_ipca_matches_live_r(live_fixtures):
     """The independent model matches the live mixOmics objects."""
     fixture = live_fixtures["liver"]
-    model, group = build_models("liver")["ipca"]
+    for name, (model, group) in build_models("liver").items():
+        if not name.startswith("ipca"):
+            continue
+        reference = fixture[name]
+        check_model(model, reference, f"liver {name}")
 
-    check_model(model, fixture["ipca"], "liver ipca")
-
-    outcome = plot_indiv(model, group=group, comp=(1, 2), ellipse=True, centroid=True)
-    check_indiv(outcome, fixture["ipca"]["plots"]["indiv"], "liver ipca")
-    outcome = plot_var(model, comp=(1, 2))
-    check_var(outcome, fixture["ipca"]["plots"]["var"], "liver ipca")
-    outcome = plot_loadings(model, comp=(1, 2))
-    check_loadings(outcome, fixture["ipca"]["plots"]["loadings"], "liver ipca")
+        outcome = plot_indiv(
+            model, group=group, comp=(1, 2), ellipse=True, centroid=True
+        )
+        check_indiv(outcome, reference["plots"]["indiv"], f"liver {name}")
+        outcome = plot_var(model, comp=(1, 2))
+        check_var(outcome, reference["plots"]["var"], f"liver {name}")
+        outcome = plot_loadings(model, comp=(1, 2))
+        check_loadings(outcome, reference["plots"]["loadings"], f"liver {name}")
 
 
 def test_sipca_matches_live_r(live_fixtures):
     """The sparse independent model matches the live mixOmics objects."""
     fixture = live_fixtures["liver"]
-    model, group = build_models("liver")["sipca"]
+    for name, (model, group) in build_models("liver").items():
+        if not name.startswith("sipca"):
+            continue
+        reference = fixture[name]
+        check_model(model, reference, f"liver {name}")
 
-    check_model(model, fixture["sipca"], "liver sipca")
-
-    outcome = plot_indiv(model, group=group, comp=(1, 2), ellipse=True, centroid=True)
-    check_indiv(outcome, fixture["sipca"]["plots"]["indiv"], "liver sipca")
-    outcome = plot_var(model, comp=(1, 2))
-    check_var(outcome, fixture["sipca"]["plots"]["var"], "liver sipca")
-    outcome = plot_loadings(model, comp=(1, 2))
-    check_loadings(outcome, fixture["sipca"]["plots"]["loadings"], "liver sipca")
+        outcome = plot_indiv(
+            model, group=group, comp=(1, 2), ellipse=True, centroid=True
+        )
+        check_indiv(outcome, reference["plots"]["indiv"], f"liver {name}")
+        outcome = plot_var(model, comp=(1, 2))
+        check_var(outcome, reference["plots"]["var"], f"liver {name}")
+        outcome = plot_loadings(model, comp=(1, 2))
+        check_loadings(outcome, reference["plots"]["loadings"], f"liver {name}")
 
 
 @pytest.mark.parametrize("dataset", ["multidrug", "liver", "nutrimouse"])

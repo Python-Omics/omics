@@ -405,17 +405,28 @@ with a trace of `spca`.
 | `liver.toxicity` | `tune_pca` | `sdev` | 3.6e-15 |
 | `liver.toxicity` | `tune_spca` | `cor.mean` | 3.3e-16 |
 | `liver.toxicity` | `tune_spca` | `cor.sd` | 1.3e-16 |
+| `liver.toxicity` | `tune_spca` | `choice_keepX` | Exact |
+| `liver.toxicity` | `spca` (`scale=FALSE`) | loadings, variates | 3.3e-16 |
+| `liver.toxicity` | `spca` (`multilevel`) | loadings, variates | 9.2e-15 |
+| `liver.toxicity` | `ipca` (`mode="parallel"`) | loadings, variates | 9.2e-14 |
+| `liver.toxicity` | `ipca` (`fun="exp"`) | loadings, variates | 1.4e-14 |
+| `liver.toxicity` | `ipca` (`ncomp=3`) | loadings, variates | 2.1e-14 |
+| `liver.toxicity` | `sipca` (`mode="parallel"`) | loadings, variates | 7.2e-13 |
+| `liver.toxicity` | `sipca` (`fun="exp"`) | loadings, variates | 8.0e-15 |
+| `liver.toxicity` | `sipca` (`ncomp=3`) | loadings, variates | 3.9e-14 |
+| `diverse.16S` | `spca` (`logratio="CLR"`) | loadings, variates | 6.5e-13 |
 
-The largest difference of the whole family is `3.9e-14`, the kurtosis of the
-sparse independent model.
+The largest difference of the whole family is `7.2e-13`, the variates of the
+sparse independent model with the parallel flavour of the algorithm.
 
 ### Sign differences
 
 The comparison is done **without** aligning the signs: every value is
 compared with the value of R as it is. **No sign flip was measured** on any of
-the models, on any of the four datasets. The singular value decomposition of
-the sparse model and the deterministic initialisation of the independent one
-give the same signs as the ones of mixOmics.
+the models, on any of the five datasets, with any of the flavours of the
+algorithms. The singular value decomposition of the sparse model and the
+deterministic initialisation of the independent one give the same signs as the
+ones of mixOmics.
 
 ### The executed notebook
 
@@ -433,8 +444,9 @@ jupyter nbconvert --to notebook --execute --inplace tests/comparison/pca_family_
 
 ## Limitations and out of scope
 
-- The multilevel decomposition of mixOmics is supported by `spca`, but the
-  within-variation matrix is not compared with the one of R in the fixtures.
+- The multilevel decomposition of mixOmics is supported by `spca`, and the
+  results of the model are compared with the ones of R; the within-variation
+  matrix itself is internal to R and is not returned.
 - The `logratio` transformation of `ipca` and `sipca` does not exist in R and
   is not implemented.
 - `tune_spca` computes the candidates with `joblib`, and not with the

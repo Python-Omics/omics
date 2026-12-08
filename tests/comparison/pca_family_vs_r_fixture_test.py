@@ -47,6 +47,7 @@ FIXTURES = {
     "liver": "liver_toxicity",
     "srbct": "srbct",
     "nutrimouse": "nutrimouse",
+    "diverse16S": "diverse16S",
 }
 
 
@@ -71,22 +72,26 @@ def test_spca_matches_r_fixture(dataset):
     """The sparse model matches the one of mixOmics."""
     fixture = _fixture(dataset)
     models = build_models(dataset)
-    model, group = models["spca"]
+    for name, (model, group) in models.items():
+        if not name.startswith("spca"):
+            continue
+        reference = fixture[name]
+        check_model(model, reference, f"{dataset} {name}")
 
-    check_model(model, fixture["spca"], f"{dataset} spca")
-
-    outcome = plot_indiv(model, group=group, comp=(1, 2), ellipse=True, centroid=True)
-    check_indiv(outcome, fixture["spca"]["plots"]["indiv"], f"{dataset} spca")
-    outcome = plot_var(model, comp=(1, 2))
-    check_var(outcome, fixture["spca"]["plots"]["var"], f"{dataset} spca")
-    outcome = plot_loadings(model, comp=(1, 2))
-    check_loadings(outcome, fixture["spca"]["plots"]["loadings"], f"{dataset} spca")
-    for name, comp in (("selectvar", 1), ("selectvar2", 2)):
-        check_select_var(
-            model.select_var(comp=comp),
-            fixture["spca"]["plots"][name],
-            f"{dataset} spca {name}",
+        outcome = plot_indiv(
+            model, group=group, comp=(1, 2), ellipse=True, centroid=True
         )
+        check_indiv(outcome, reference["plots"]["indiv"], f"{dataset} {name}")
+        outcome = plot_var(model, comp=(1, 2))
+        check_var(outcome, reference["plots"]["var"], f"{dataset} {name}")
+        outcome = plot_loadings(model, comp=(1, 2))
+        check_loadings(outcome, reference["plots"]["loadings"], f"{dataset} {name}")
+        for plot, comp in (("selectvar", 1), ("selectvar2", 2)):
+            check_select_var(
+                model.select_var(comp=comp),
+                reference["plots"][plot],
+                f"{dataset} {name} {plot}",
+            )
 
 
 @pytest.mark.parametrize("dataset", ["liver"])
@@ -94,16 +99,20 @@ def test_ipca_matches_r_fixture(dataset):
     """The independent model matches the one of mixOmics."""
     fixture = _fixture(dataset)
     models = build_models(dataset)
-    model, group = models["ipca"]
+    for name, (model, group) in models.items():
+        if not name.startswith("ipca"):
+            continue
+        reference = fixture[name]
+        check_model(model, reference, f"{dataset} {name}")
 
-    check_model(model, fixture["ipca"], f"{dataset} ipca")
-
-    outcome = plot_indiv(model, group=group, comp=(1, 2), ellipse=True, centroid=True)
-    check_indiv(outcome, fixture["ipca"]["plots"]["indiv"], f"{dataset} ipca")
-    outcome = plot_var(model, comp=(1, 2))
-    check_var(outcome, fixture["ipca"]["plots"]["var"], f"{dataset} ipca")
-    outcome = plot_loadings(model, comp=(1, 2))
-    check_loadings(outcome, fixture["ipca"]["plots"]["loadings"], f"{dataset} ipca")
+        outcome = plot_indiv(
+            model, group=group, comp=(1, 2), ellipse=True, centroid=True
+        )
+        check_indiv(outcome, reference["plots"]["indiv"], f"{dataset} {name}")
+        outcome = plot_var(model, comp=(1, 2))
+        check_var(outcome, reference["plots"]["var"], f"{dataset} {name}")
+        outcome = plot_loadings(model, comp=(1, 2))
+        check_loadings(outcome, reference["plots"]["loadings"], f"{dataset} {name}")
 
 
 @pytest.mark.parametrize("dataset", ["liver"])
@@ -111,16 +120,21 @@ def test_sipca_matches_r_fixture(dataset):
     """The sparse independent model matches the one of mixOmics."""
     fixture = _fixture(dataset)
     models = build_models(dataset)
-    model, group = models["sipca"]
+    for name, (model, group) in models.items():
+        if not name.startswith("sipca"):
+            continue
+        reference = fixture[name]
+        check_model(model, reference, f"{dataset} {name}")
 
-    check_model(model, fixture["sipca"], f"{dataset} sipca")
-
-    outcome = plot_indiv(model, group=group, comp=(1, 2), ellipse=True, centroid=True)
-    check_indiv(outcome, fixture["sipca"]["plots"]["indiv"], f"{dataset} sipca")
-    outcome = plot_var(model, comp=(1, 2))
-    check_var(outcome, fixture["sipca"]["plots"]["var"], f"{dataset} sipca")
-    outcome = plot_loadings(model, comp=(1, 2))
-    check_loadings(outcome, fixture["sipca"]["plots"]["loadings"], f"{dataset} sipca")
+        outcome = plot_indiv(
+            model, group=group, comp=(1, 2), ellipse=True, centroid=True
+        )
+        check_indcome = reference["plots"]["indiv"]
+        check_indiv(outcome, check_indcome, f"{dataset} {name}")
+        outcome = plot_var(model, comp=(1, 2))
+        check_var(outcome, reference["plots"]["var"], f"{dataset} {name}")
+        outcome = plot_loadings(model, comp=(1, 2))
+        check_loadings(outcome, reference["plots"]["loadings"], f"{dataset} {name}")
 
 
 @pytest.mark.parametrize("dataset", ["multidrug", "liver", "nutrimouse"])
