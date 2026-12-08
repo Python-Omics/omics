@@ -307,7 +307,7 @@ def _create_design(blocks: dict, design, ind_y: int | None) -> np.ndarray:
     return matrix
 
 
-def _ncomp_per_block(ncomp, names: list[str]) -> dict:
+def _ncomp_per_block(ncomp, names: list[str], sizes: list[int] | None = None) -> dict:
     """Return the number of components of every block."""
     if ncomp is None:
         return {name: 1 for name in names}
@@ -316,8 +316,15 @@ def _ncomp_per_block(ncomp, names: list[str]) -> dict:
         for name in names:
             value = ncomp.get(name, 1)
             values[name] = int(value)
-        return values
-    return {name: int(ncomp) for name in names}
+    else:
+        values = {name: int(ncomp) for name in names}
+    if sizes is not None:
+        for name, size in zip(names, sizes):
+            if values[name] < 1:
+                raise ValueError("invalid value for 'ncomp'.")
+            if values[name] > min(size):
+                raise ValueError("use smaller 'ncomp'")
+    return values
 
 
 def _keep_per_component(
@@ -635,7 +642,11 @@ def block_pls(
     elif response_index is None:
         raise ValueError("Either 'Y' or 'indY' is needed")
     design_matrix = _create_design(blocks, design, response_index)
-    ncomp_values = _ncomp_per_block(ncomp, names)
+    ncomp_values = _ncomp_per_block(
+        ncomp,
+        names,
+        [blocks[name].shape for name in names],
+    )
     if Y is not None:
         ncomp_values["Y"] = int(ncomp_values.get(names[0], 2))
 
@@ -767,7 +778,11 @@ def block_spls(
     elif response_index is None:
         raise ValueError("Either 'Y' or 'indY' is needed")
     design_matrix = _create_design(blocks, design, response_index)
-    ncomp_values = _ncomp_per_block(ncomp, names)
+    ncomp_values = _ncomp_per_block(
+        ncomp,
+        names,
+        [blocks[name].shape for name in names],
+    )
     if Y is not None:
         ncomp_values["Y"] = int(ncomp_values.get(names[0], 2))
 
@@ -868,7 +883,11 @@ def _block_discriminant(
         values[names[response_index]] = indicator
         features[names[response_index]] = [str(level) for level in classes.cat.categories]
     design_matrix = _create_design(blocks, design, response_index)
-    ncomp_values = _ncomp_per_block(ncomp, names)
+    ncomp_values = _ncomp_per_block(
+        ncomp,
+        names,
+        [blocks[name].shape for name in names],
+    )
     response_name = "Y" if response_index == len(names) else names[response_index]
     ncomp_values[response_name] = int(ncomp_values.get(names[0], 2))
     keep = _keep_per_component(
