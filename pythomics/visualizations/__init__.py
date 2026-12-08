@@ -6,7 +6,8 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-from ._plot_common import PlotResult
+from ._ellipse import ellipse_coordinates
+from ._plot_common import PlotResult, mixo_colors
 from .plot_indiv import plot_indiv
 from .plot_loadings import plot_loadings
 from .plot_var import plot_var
@@ -22,6 +23,8 @@ from .image_tune_rcc import image_tune_rcc, plot_tune_rcc
 # define the functions exposed when importing the package
 __all__ = [
     'PlotResult',
+    'ellipse_coordinates',
+    'mixo_colors',
     'plot_indiv',
     'plot_var',
     'plot_loadings',
