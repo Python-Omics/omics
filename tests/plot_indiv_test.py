@@ -19,6 +19,7 @@ import pytest
 from pythomics.datasets import load_linnerud, load_nutrimouse
 from pythomics.models import pls, plsda
 from pythomics.visualizations import plot_indiv
+from pythomics.visualizations.background import background_predict
 
 ATOL = 1e-10
 
@@ -167,6 +168,74 @@ def test_the_method_returns_the_same_data(regression_model):
     pd.testing.assert_frame_equal(
         from_function.data["coordinates"]["X"], from_method.data["coordinates"]["X"]
     )
+
+
+def test_the_background_grid_covers_the_variates(discriminant_model):
+    """The grid of the background covers the range of the variates."""
+    model = discriminant_model
+
+    outcome = background_predict(model, comp_predicted=2, resolution=20)
+
+    variates = np.asarray(model.variates["X"], dtype=float)
+    expected = np.vstack([variates.min(axis=0), variates.max(axis=0)]) * 1.2
+    assert outcome.xlim == pytest.approx(tuple(expected[:, 0]))
+    assert outcome.ylim == pytest.approx(tuple(expected[:, 1]))
+    assert outcome.grid.shape[0] == outcome.grid.shape[0]
+    assert outcome.grid["x"].min() == pytest.approx(expected[0, 0])
+    assert outcome.grid["y"].max() == pytest.approx(expected[1, 1])
+
+
+def test_the_background_assigns_a_class_to_every_point(discriminant_model):
+    """Every point of the grid is assigned to a class of the model."""
+    model = discriminant_model
+
+    outcome = background_predict(model, comp_predicted=2, resolution=15)
+
+    levels = {"coc", "fish", "lin", "ref", "sun"}
+    assert set(outcome.classes.columns) == {"comp1", "comp2"}
+    for column in outcome.classes.columns:
+        assert set(outcome.classes[column]) <= levels
+    assert len(outcome.grid) == len(outcome.classes)
+
+
+def test_the_background_draws_a_region_per_class(discriminant_model):
+    """Every class of the model has a region in the background."""
+    model = discriminant_model
+
+    outcome = background_predict(model, comp_predicted=2, resolution=15)
+
+    assert set(outcome.polygons) <= {"coc", "fish", "lin", "ref", "sun"}
+    for polygon in outcome.polygons.values():
+        assert list(polygon.columns) == ["x", "y"]
+        assert len(polygon) > 2
+
+
+def test_the_background_is_drawn_on_the_panel(discriminant_model):
+    """The regions of the background are drawn on the panel of the predictors."""
+    model = discriminant_model
+
+    background = background_predict(model, comp_predicted=2, resolution=15)
+    outcome = plot_indiv(model, background=background)
+
+    assert set(outcome.data["background_polygons"]) == set(background.polygons)
+
+
+def test_the_background_needs_a_discriminant_model(regression_model):
+    """The background is only defined for a discriminant model."""
+    with pytest.raises(ValueError, match="background"):
+        background_predict(regression_model)
+
+
+def test_an_unknown_distance_is_rejected(discriminant_model):
+    """An unknown distance is rejected."""
+    with pytest.raises(ValueError, match="distance"):
+        background_predict(discriminant_model, dist="unknown")
+
+
+def test_an_unknown_component_is_rejected(discriminant_model):
+    """A component other than one or two is rejected."""
+    with pytest.raises(ValueError, match="components"):
+        background_predict(discriminant_model, comp_predicted=3)
 
 
 def test_an_unknown_space_is_rejected(regression_model):

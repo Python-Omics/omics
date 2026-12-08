@@ -121,6 +121,7 @@ def plot_indiv(
     star: bool = False,
     centroid: bool = False,
     background_predict=None,
+    background=None,
     legend: bool = True,
     title: str | None = None,
     x_label: str | None = None,
@@ -158,6 +159,10 @@ def plot_indiv(
     background_predict : array-like, optional
         The class predicted for every sample, drawn in the background of the
         panel.
+    background : BackgroundPredict, optional
+        The predicted background of a discriminant model, as the one of
+        ``background_predict``. The regions are drawn on the panel of the
+        predictors, with the colour of their class and an opacity of ``0.1``.
     legend : bool, default=True
         Whether the legend is drawn.
     title : str, optional
@@ -246,6 +251,15 @@ def plot_indiv(
     for axis, (panel, _) in zip(axes, panels):
         frame = coordinates[panel]
         points = frame.to_numpy()
+        if background is not None and panel == "X":
+            for level, polygon in background.polygons.items():
+                axis.fill(
+                    polygon["x"].to_numpy(),
+                    polygon["y"].to_numpy(),
+                    color=color_of.get(level, palette[0]),
+                    alpha=0.1,
+                    zorder=0,
+                )
         if background_data is not None:
             for level in pd.unique(background_data):
                 mask = (background_data.to_numpy() == level)
@@ -327,6 +341,9 @@ def plot_indiv(
             "ellipse": ellipse_data,
             "centroid": centroid_data,
             "background": background_data,
+            "background_polygons": (
+                {} if background is None else dict(background.polygons)
+            ),
             "levels": levels,
         },
     )
