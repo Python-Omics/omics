@@ -220,9 +220,16 @@ class BlockResult:
 
     def plot_loadings(self, *args, **kwargs):
         """Draw the loading plot of the model."""
-        from pythomics.visualizations.plot_loadings import plot_loadings
+        from .visualizations.plot_loadings import plot_loadings
 
         return plot_loadings(self, *args, **kwargs)
+
+    def network(self, *args, **kwargs):
+        """Draw the network of the variables of the model."""
+        from .visualizations.network import network
+
+        return network(self, *args, **kwargs)
+
 
 
 def _as_block(value, name: str) -> tuple[np.ndarray, list[str], list[str]]:

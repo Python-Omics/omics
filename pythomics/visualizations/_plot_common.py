@@ -109,12 +109,25 @@ def mixo_colors(n: int = 1, colors=None) -> list[str]:
     return [MIXO_COLORS[index % len(MIXO_COLORS)] for index in range(int(n))]
 
 
+def is_block_model(model) -> bool:
+    """Return whether the model is a block model.
+
+    The block models of mixOmics hold several blocks of variables, with one
+    set of variates and one set of loadings per block.
+    """
+    return isinstance(getattr(model, "ncomp", None), dict)
+
+
 def sample_names(model) -> list[str]:
     """Return the names of the samples of a model."""
     names = getattr(model, "names", {}) or {}
     values = names.get("sample")
     if values is None:
         values = getattr(model, "sample_names", None)
+    if values is None and is_block_model(model):
+        variates = getattr(model, "variates", None)
+        if isinstance(variates, dict) and variates:
+            values = list(next(iter(variates.values())).index)
     if values is None:
         raise ValueError("the model does not expose the names of the samples")
     return [str(value) for value in values]
@@ -124,8 +137,11 @@ def block_names(model) -> list[str]:
     """Return the names of the blocks of a model.
 
     The PCA and the regression models only have an "X" block, the discriminant
-    models and the canonical correlation models have an "X" and a "Y" block.
+    models and the canonical correlation models have an "X" and a "Y" block,
+    and the block models have one block per block of variables.
     """
+    if is_block_model(model):
+        return [str(name) for name in model.X]
     if hasattr(model, "ind_mat") or getattr(model, "is_da", False):
         return ["X", "Y"]
     if hasattr(model, "xcoef") and hasattr(model, "ycoef"):
@@ -148,6 +164,11 @@ def block_data(model, block: str) -> np.ndarray:
     numpy.ndarray
         The data of the block.
     """
+    if is_block_model(model):
+        values = model.X.get(block)
+        if values is None:
+            raise ValueError(f"the model does not expose the data of {block!r}")
+        return np.asarray(values, dtype=float)
     if block == "X":
         values = getattr(model, "X", None)
         if values is None:
@@ -207,6 +228,10 @@ def feature_names(model, block: str) -> list[str]:
         direct = names.get(block)
         if isinstance(direct, (list, tuple, np.ndarray)):
             return [str(value) for value in direct]
+    if is_block_model(model):
+        loadings = getattr(model, "loadings", None)
+        if isinstance(loadings, dict) and block in loadings:
+            return [str(value) for value in loadings[block].index]
     if block == "X":
         values = getattr(model, "x_names", None)
         if values is not None:

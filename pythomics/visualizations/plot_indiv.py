@@ -25,11 +25,47 @@ from ._plot_common import (
     class_labels,
     feature_names,
     ind_matrix,
+    is_block_model,
     mixo_colors,
     sample_names,
 )
 
 REP_SPACES = ("multi", "X-variate", "Y-variate", "XY-variate")
+
+
+def _average_variates(model, weighted: bool) -> np.ndarray:
+    """Return the average of the variates of the blocks of a model.
+
+    The average of the blocks is the mean of their variates; the weighted
+    average weighs every block with the correlation of the block with the
+    response, as the internal routine of mixOmics does.
+    """
+    response = getattr(model, "response_name", None)
+    names = [
+        name
+        for name in model.variates
+        if name != response and not str(name).endswith("average")
+    ]
+    ncomp = min(int(model.ncomp[name]) for name in names)
+    values = np.zeros((model.variates[names[0]].shape[0], ncomp), dtype=float)
+    if weighted:
+        weights = np.asarray(model.weights.to_numpy(), dtype=float)
+        blocks = list(model.weights.index)
+        totals = np.zeros(ncomp, dtype=float)
+        for name in names:
+            position = blocks.index(name)
+            component_weights = weights[position, :ncomp]
+            values += (
+                np.asarray(model.variates[name].to_numpy(), dtype=float)[:, :ncomp]
+                * component_weights
+            )
+            totals += component_weights
+        with np.errstate(invalid="ignore", divide="ignore"):
+            values = np.where(totals != 0, values / totals, values)
+        return values
+    for name in names:
+        values += np.asarray(model.variates[name].to_numpy(), dtype=float)[:, :ncomp]
+    return values / len(names)
 
 
 def _panel_blocks(rep_space: str, blocks: list[str]) -> list[tuple[str, str]]:
@@ -56,10 +92,15 @@ def _panel_coordinates(
     Every panel draws the variates of one block: the x axis holds the first
     component and the y axis the second one.  The ``XY-variate`` panel draws
     the average of the variates of the two blocks, as the internal routine of
-    mixOmics does.
+    mixOmics does.  The ``average`` and the ``weighted.average`` panels of the
+    block models draw the average of the variates of every block.
     """
     names = sample_names(model)
-    if block == "XY":
+    if block in ("average", "weighted.average"):
+        variates = _average_variates(model, weighted=block == "weighted.average")
+        x_values = variates[:, comp[0] - 1]
+        y_values = variates[:, comp[1] - 1]
+    elif block == "XY":
         x_variates = block_variates(model, "X")
         if "Y" in block_names(model):
             # The ``XY-variate`` panel averages the variates of the two blocks.
@@ -115,6 +156,7 @@ def plot_indiv(
     group=None,
     comp: tuple[int, int] = (1, 2),
     rep_space: str | None = None,
+    blocks=None,
     ind_names: bool = False,
     ellipse: bool = False,
     ellipse_level: float = 0.95,
@@ -136,7 +178,7 @@ def plot_indiv(
     Parameters
     ----------
     model : object
-        A fitted PCA, PLS, sPLS, PLS-DA, sPLS-DA or RCC model.
+        A fitted PCA, PLS, sPLS, PLS-DA, sPLS-DA, RCC or block model.
     group : array-like, optional
         The group of every sample. The classes of a discriminant model are
         used when it is not given.
@@ -148,6 +190,10 @@ def plot_indiv(
         "XY-variate" draws the variates of the two blocks on the same panel.
         The default is the one of mixOmics: "X-variate" for a discriminant
         model and "multi" for the other ones.
+    blocks : sequence of str, optional
+        The blocks drawn, for the block models; every block of the model is
+        drawn by default.  The names ``"average"`` and ``"weighted.average"``
+        draw the average of the variates of the blocks.
     ind_names : bool, default=False
         Whether the names of the samples are drawn.
     ellipse : bool, default=False
@@ -190,16 +236,40 @@ def plot_indiv(
     import matplotlib.pyplot as plt
 
     comp = (int(comp[0]), int(comp[1]))
+    block_model = is_block_model(model)
     if rep_space is None:
         # The default of mixOmics draws the predictors of a discriminant model
         # and every block of the other models.
-        rep_space = "X-variate" if getattr(model, "is_da", False) else "multi"
+        if block_model:
+            rep_space = "multi"
+        else:
+            rep_space = "X-variate" if getattr(model, "is_da", False) else "multi"
     labels, levels = _group_labels(model, group)
     palette = mixo_colors(max(len(levels), 1), colors)
     color_of = {level: palette[index] for index, level in enumerate(levels)}
     sample_colors = [color_of.get(value, palette[0]) for value in labels.to_numpy()]
 
-    panels = _panel_blocks(rep_space, block_names(model))
+    available = block_names(model)
+    if block_model:
+        if blocks is None:
+            panels = [(name, name) for name in available]
+        else:
+            selected = [str(block) for block in blocks]
+            unknown = [
+                block
+                for block in selected
+                if block not in available
+                and block not in ("average", "weighted.average")
+            ]
+            if unknown:
+                raise ValueError(
+                    f"Block(s) not found: {', '.join(unknown)}. Blocks must be a "
+                    f"selection of: {', '.join(available)}, average, or "
+                    "weighted.average"
+                )
+            panels = [(block, block) for block in selected]
+    else:
+        panels = _panel_blocks(rep_space, available)
     coordinates = {
         panel: _panel_coordinates(model, panel, block, comp)
         for panel, block in panels

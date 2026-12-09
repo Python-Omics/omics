@@ -21,6 +21,7 @@ from ._plot_common import (
     block_names,
     block_variates,
     feature_names,
+    is_block_model,
     mixo_colors,
 )
 
@@ -32,9 +33,12 @@ def _correlation_variates(
 
     RCC correlates both blocks with the sum of the variates of the two blocks,
     the canonical PLS models correlate the outcome with its own variates and
-    every other model correlates the block with the variates of ``X``.
+    every other model correlates the block with the variates of ``X``.  The
+    block models correlate every block with its own variates.
     """
     columns = [int(comp[0]) - 1, int(comp[1]) - 1]
+    if is_block_model(model):
+        return block_variates(model, block)[:, columns]
     is_rcc = (
         "Y" in blocks
         and not getattr(model, "is_da", False)
@@ -163,6 +167,7 @@ def plot_var(
     rad_in: float = 0.5,
     var_names: bool = True,
     blocks: tuple[str, ...] | None = None,
+    overlap: bool | None = None,
     colors=None,
     ax=None,
     figsize: tuple[float, float] = (8.0, 6.0),
@@ -172,7 +177,7 @@ def plot_var(
     Parameters
     ----------
     model : object
-        A fitted PCA, PLS, sPLS, PLS-DA, sPLS-DA or RCC model.
+        A fitted PCA, PLS, sPLS, PLS-DA, sPLS-DA, RCC or block model.
     comp : tuple of int, default=(1, 2)
         The components drawn on the x and the y axis.
     cutoff : float, default=0.0
@@ -184,6 +189,11 @@ def plot_var(
         Whether the names of the variables are drawn.
     blocks : tuple of str, optional
         The blocks drawn; every block of the model is drawn by default.
+    overlap : bool, optional
+        Whether the variables of every block are drawn in one single panel.
+        The default is the one of mixOmics for the block models, which draw
+        every variable in one figure, and one panel per block for the other
+        models.
     colors : sequence of str, optional
         The colours of the blocks.
     ax : matplotlib.axes.Axes, optional
@@ -203,12 +213,18 @@ def plot_var(
         raise ValueError("'cutoff' must be between 0 and 1")
     if not 0.0 <= float(rad_in) <= 1.0:
         raise ValueError("'rad_in' must be between 0 and 1")
+    block_model = is_block_model(model)
+    if overlap is None:
+        overlap = bool(block_model)
 
     available = block_names(model)
     if blocks is None:
         # The outcome of a discriminant model is a factor, so mixOmics only
         # draws the correlation circle of its predictors.
-        blocks = ("X",) if getattr(model, "is_da", False) else tuple(available)
+        if block_model:
+            blocks = tuple(available)
+        else:
+            blocks = ("X",) if getattr(model, "is_da", False) else tuple(available)
     else:
         blocks = tuple(str(block) for block in blocks)
         unknown = [block for block in blocks if block not in available]
@@ -251,11 +267,21 @@ def plot_var(
         correlations[block] = frame
         selected[block] = list(frame.index)
 
+    # The block models draw one panel per block, or one single panel with
+    # every variable when the blocks overlap.
+    single_panel = bool(overlap)
+    if single_panel:
+        frames = [correlations[block] for block in blocks]
+        merged = pd.concat(frames, keys=list(blocks))
+    else:
+        merged = None
+
     if ax is None:
+        columns = 1 if single_panel else len(blocks)
         fig, axes = plt.subplots(
             1,
-            len(blocks),
-            figsize=(figsize[0] * len(blocks), figsize[1]),
+            columns,
+            figsize=(figsize[0] * columns, figsize[1]),
             squeeze=False,
         )
         axes = list(axes.ravel())
@@ -263,14 +289,18 @@ def plot_var(
         axes = list(np.atleast_1d(ax))
         fig = axes[0].figure
 
-    for index, (axis, block) in enumerate(zip(axes, blocks)):
-        frame = correlations[block]
-        x_values = frame.iloc[:, 0].to_numpy()
-        y_values = frame.iloc[:, 1].to_numpy()
-        axis.scatter(x_values, y_values, color=palette[index], s=30)
-        if var_names:
-            for position, name in enumerate(frame.index):
-                axis.annotate(str(name), (x_values[position], y_values[position]), fontsize=8)
+    if single_panel:
+        axis = axes[0]
+        for index, block in enumerate(blocks):
+            frame = correlations[block]
+            x_values = frame.iloc[:, 0].to_numpy()
+            y_values = frame.iloc[:, 1].to_numpy()
+            axis.scatter(x_values, y_values, color=palette[index], s=30)
+            if var_names:
+                for position, name in enumerate(frame.index):
+                    axis.annotate(
+                        str(name), (x_values[position], y_values[position]), fontsize=8
+                    )
         unit = np.linspace(0, 2 * np.pi, 100)
         axis.plot(np.cos(unit), np.sin(unit), color="grey", linewidth=0.8)
         axis.plot(
@@ -285,7 +315,33 @@ def plot_var(
         axis.set_aspect("equal", adjustable="datalim")
         axis.set_xlabel(f"comp {comp[0]}")
         axis.set_ylabel(f"comp {comp[1]}")
-        axis.set_title(block)
+        axis.set_title("Correlation Circle Plot")
+    else:
+        for index, (axis, block) in enumerate(zip(axes, blocks)):
+            frame = correlations[block]
+            x_values = frame.iloc[:, 0].to_numpy()
+            y_values = frame.iloc[:, 1].to_numpy()
+            axis.scatter(x_values, y_values, color=palette[index], s=30)
+            if var_names:
+                for position, name in enumerate(frame.index):
+                    axis.annotate(
+                        str(name), (x_values[position], y_values[position]), fontsize=8
+                    )
+            unit = np.linspace(0, 2 * np.pi, 100)
+            axis.plot(np.cos(unit), np.sin(unit), color="grey", linewidth=0.8)
+            axis.plot(
+                float(rad_in) * np.cos(unit),
+                float(rad_in) * np.sin(unit),
+                color="grey",
+                linewidth=0.8,
+                linestyle="--",
+            )
+            axis.set_xlim(-1.1, 1.1)
+            axis.set_ylim(-1.1, 1.1)
+            axis.set_aspect("equal", adjustable="datalim")
+            axis.set_xlabel(f"comp {comp[0]}")
+            axis.set_ylabel(f"comp {comp[1]}")
+            axis.set_title(block)
 
     return PlotResult(
         fig=fig,
@@ -297,6 +353,7 @@ def plot_var(
                 block: [palette[index]] * len(correlations[block])
                 for index, block in enumerate(blocks)
             },
+            "overlap": merged,
             "rad_in": float(rad_in),
             "cutoff": float(cutoff),
         },
