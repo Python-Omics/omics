@@ -6,189 +6,408 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""
-CIM (Clustered Image Map) or Clustered Heatmap implementation
+"""Clustered image maps of the blocks of a model, the equivalent of ``cimDiablo``.
 
-...
+The module ports ``mixOmics::cimDiablo`` and the internal routine
+``mixOmics::cim``: the matrix of the selected variables, its scaling and the
+order of the rows and of the columns of the dendrogram are the ones of R.
 """
-import pandas as pd
-import seaborn as sns
-import matplotlib.lines as mlines
+
+from __future__ import annotations
+
 import logging
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from ._palette import brewer_paired
+from ._plot_common import (
+    PlotResult,
+    block_data,
+    block_loadings,
+    block_names,
+    block_variates,
+    class_labels,
+    feature_names,
+    ind_matrix,
+    is_block_model,
+    mixo_colors,
+)
 
 logger = logging.getLogger(__name__)
 
+#: The distances of the rows and of the columns.
+DIST_METHODS = (
+    "euclidean",
+    "correlation",
+    "maximum",
+    "manhattan",
+    "canberra",
+    "binary",
+    "minkowski",
+)
+#: The agglomeration methods of the rows and of the columns.
+CLUST_METHODS = (
+    "ward.D",
+    "single",
+    "complete",
+    "average",
+    "mcquitty",
+    "median",
+    "centroid",
+)
+
+
+def _leaf_order(linkage: np.ndarray, values: np.ndarray) -> list[int]:
+    """Return the order of the leaves of a dendrogram, as R does.
+
+    The leaves are reordered so that the mean of ``values`` increases inside
+    every branch of the tree, as the ``reorder`` method of R does, and the
+    leaves are returned from left to right.
+    """
+    tree = _merge_tree(linkage)
+    _reorder(tree, values)
+    return _leaves(tree)
+
+
+def _leaves(node) -> list[int]:
+    """Return the leaves of a tree, from left to right."""
+    if isinstance(node, int):
+        return [node]
+    return _leaves(node[0]) + _leaves(node[1])
+
+
+def _merge_tree(linkage: np.ndarray) -> list:
+    """Return the tree of a merge matrix, as a nested list."""
+    nodes: list[Any] = [index for index in range(linkage.shape[0] + 1)]
+    for row in linkage:
+        left = nodes[int(row[0])]
+        right = nodes[int(row[1])]
+        nodes.append([left, right])
+    return nodes[-1]
+
+
+def _reorder(node, values: np.ndarray) -> None:
+    """Reorder the leaves of a tree, as the ``reorder`` method of R does."""
+    if isinstance(node, int):
+        return
+    _reorder(node[0], values)
+    _reorder(node[1], values)
+    left = _mean(node[0], values)
+    right = _mean(node[1], values)
+    if left > right:
+        node[0], node[1] = node[1], node[0]
+
+
+def _mean(node, values: np.ndarray) -> float:
+    """Return the mean of the values of the leaves of a branch."""
+    if isinstance(node, int):
+        return float(values[node])
+    return float(np.mean([_mean(node[0], values), _mean(node[1], values)]))
+
+
+def _distance(values: np.ndarray, method: str) -> np.ndarray:
+    """Return the condensed distances of the rows of a matrix."""
+    from scipy.spatial.distance import pdist
+
+    if method == "correlation":
+        correlation = np.corrcoef(np.asarray(values, dtype=float).T)
+        correlation = np.nan_to_num(correlation, nan=0.0)
+        return pdist(correlation.T, metric="euclidean")
+    return pdist(np.asarray(values, dtype=float), metric=method)
+
+
+def _linkage(values: np.ndarray, method: str, distance: str) -> np.ndarray:
+    """Return the merge matrix of the hierarchical clustering of some rows."""
+    from scipy.cluster.hierarchy import linkage
+
+    condensed = _distance(values, distance)
+    return linkage(condensed, method=method)
+
+
+def cim_data(
+    model,
+    comp: tuple[int, int] = (1, 2),
+    trim: float | bool = True,
+    dist_method: tuple[str, str] = ("euclidean", "euclidean"),
+    clust_method: tuple[str, str] = ("complete", "complete"),
+    center: bool = True,
+    scale: bool = False,
+    transpose: bool = False,
+    cluster: str = "both",
+) -> dict:
+    """Return the data of the clustered image map of a block model.
+
+    The matrix of the selected variables, its scaling and the order of the
+    rows and of the columns are the ones of ``mixOmics::cimDiablo``.
+
+    Parameters
+    ----------
+    model : BlockResult
+        A fitted block model.
+    comp : tuple of int, default=(1, 2)
+        The components of the map.
+    trim : float or bool, default=True
+        The values of the matrix are trimmed to this range; ``True`` means
+        three.
+    dist_method : tuple of str, default=("euclidean", "euclidean")
+        The distances of the rows and of the columns.
+    clust_method : tuple of str, default=("complete", "complete")
+        The agglomeration methods of the rows and of the columns.
+    center : bool, default=True
+        Whether the columns of the matrix are centred.
+    scale : bool, default=False
+        Whether the columns of the matrix are scaled.
+    transpose : bool, default=False
+        Whether the matrix is transposed.
+    cluster : {"both", "row", "column", "none"}, default="both"
+        The clustering of the rows and of the columns.
+
+    Returns
+    -------
+    dict
+        The matrix of the map, the order of its rows and of its columns and
+        the colours of the sides.
+    """
+    if not is_block_model(model):
+        raise ValueError("the clustered image map needs a block model")
+    comp = (int(comp[0]), int(comp[1]))
+    available = block_names(model)
+    if len(available) < 2:
+        raise ValueError(
+            "This function is only available when there are more than 3 blocks"
+        )
+    if trim is True:
+        trim = 3.0
+    elif trim is False:
+        trim = None
+    trim = abs(float(trim))
+
+    columns = [comp[0] - 1, comp[1] - 1]
+    keep = {}
+    labels = {}
+    for name in available:
+        loadings = np.asarray(block_loadings(model, name), dtype=float)
+        keep[name] = np.abs(loadings[:, columns]).sum(axis=1) > 0
+        labels[name] = feature_names(model, name)
+
+    matrix = []
+    names = []
+    block_of = []
+    for name in available:
+        data = block_data(model, name)
+        selected = data[:, keep[name]]
+        matrix.append(selected)
+        names.extend(
+            f"{value}_{name}"
+            for value, flag in zip(labels[name], keep[name])
+            if flag
+        )
+        block_of.extend([name] * int(keep[name].sum()))
+    values = np.hstack(matrix) if matrix else np.zeros((0, 0))
+    values = np.nan_to_num(values, nan=0.0)
+    if trim is not None:
+        values = np.clip(values, -trim, trim)
+
+    # The columns are centred, as the ``scale`` function of R does.
+    if center:
+        values = values - values.mean(axis=0)
+    if scale:
+        deviation = values.std(axis=0, ddof=1)
+        deviation[deviation == 0] = 1.0
+        values = values / deviation
+
+    frame = pd.DataFrame(values, index=None, columns=names)
+
+    # The correlations of the variables with the components, used to cluster
+    # the columns.
+    from .circos import _pairwise_correlation
+
+    correlations = []
+    for name in available:
+        data = block_data(model, name)
+        variates = np.asarray(block_variates(model, name), dtype=float)
+        correlations.append(
+            _pairwise_correlation(data[:, keep[name]], variates[:, columns])
+        )
+    correlations = np.vstack(correlations) if correlations else np.zeros((0, 0))
+
+    # The order of the rows, from the clustering of the variates.
+    variates = np.asarray(block_variates(model, available[0]), dtype=float)
+    row_order = list(range(values.shape[0]))
+    column_order = list(range(values.shape[1]))
+    if cluster in ("both", "row"):
+        linkage = _linkage(variates[:, columns], clust_method[0], dist_method[0])
+        row_order = _leaf_order(linkage, variates[:, columns].mean(axis=1))
+    if cluster in ("both", "column"):
+        linkage = _linkage(correlations, clust_method[1], dist_method[1])
+        column_order = _leaf_order(linkage, correlations.mean(axis=1))
+
+    ordered = frame.iloc[row_order, column_order]
+    if transpose:
+        ordered = ordered.T
+        row_order, column_order = column_order, row_order
+
+    indicator = ind_matrix(model)
+    classes = class_labels(model)
+    if indicator is not None:
+        row_colors = []
+        for index in range(indicator.shape[0]):
+            row_colors.append(
+                classes[int(np.argmax(indicator[index]))] if indicator[index].any() else ""
+            )
+    else:
+        row_colors = [""] * values.shape[0]
+
+    return {
+        "mat": ordered,
+        "rowInd": list(row_order),
+        "colInd": list(column_order),
+        "row.names": list(frame.index[row_order]),
+        "col.names": list(frame.columns[column_order]),
+        "blocks": list(available),
+        "block_of": block_of,
+        "row_colors": [row_colors[index] for index in row_order],
+        "classes": classes,
+        "trim": trim,
+        "dist_method": list(dist_method),
+        "clust_method": list(clust_method),
+    }
+
+
 def plot_cim(
     model,
-    components=(1, 2),
-    block_colors=None,
-    group_colors=None,
-    standardize=True,
-    show_var_names=True,
-    show_sample_names=True,
-    title="Heatmap integrado - pythomics",
-    figsize=(12, 10),
-    cmap="Spectral_r"
-):
+    comp: tuple[int, int] = (1, 2),
+    trim: float | bool = True,
+    dist_method: tuple[str, str] = ("euclidean", "euclidean"),
+    clust_method: tuple[str, str] = ("complete", "complete"),
+    color_blocks=None,
+    color_classes=None,
+    show_var_names: bool = True,
+    show_sample_names: bool = True,
+    title: str | None = None,
+    ax=None,
+    figsize: tuple[float, float] = (12.0, 10.0),
+    cmap: str = "Spectral_r",
+) -> PlotResult:
+    """Draw the clustered image map of the blocks of a model.
+
+    Port of ``mixOmics::cimDiablo``.  The matrix of the map and the order of
+    its rows and of its columns are the ones of R.
+
+    Parameters
+    ----------
+    model : BlockResult
+        A fitted block model.
+    comp : tuple of int, default=(1, 2)
+        The components of the map.
+    trim : float or bool, default=True
+        The values of the matrix are trimmed to this range; ``True`` means
+        three.
+    dist_method : tuple of str, default=("euclidean", "euclidean")
+        The distances of the rows and of the columns.
+    clust_method : tuple of str, default=("complete", "complete")
+        The agglomeration methods of the rows and of the columns.
+    color_blocks : dict, optional
+        The colours of the blocks.
+    color_classes : dict, optional
+        The colours of the classes.
+    show_var_names : bool, default=True
+        Whether the names of the variables are drawn.
+    show_sample_names : bool, default=True
+        Whether the names of the samples are drawn.
+    title : str, optional
+        The title of the plot.
+    ax : matplotlib.axes.Axes, optional
+        The axes of the plot; they are created when they are not given.
+    figsize : tuple of float, default=(12.0, 10.0)
+        The size of the figure.
+    cmap : str, default="Spectral_r"
+        The name of the colour map of the matrix.
+
+    Returns
+    -------
+    PlotResult
+        The figure, the axes and the data that were drawn.
     """
-    Generates a Clustered Image Map (CIM) or Clustered Heatmap from a model
+    import matplotlib.pyplot as plt
 
-    Parameters:
-    model: pythomics.models object
-        trained model...
-    components: int/tuple
-        components to show in the plot (used to filter selected variables)
-    block_colors: dict
-        dictionary mapping block name to color (hexadecimal or matplotlib color name).
-        The number of colors must match the number of blocks in the model.
-    group_colors: dict
-        dictionary mapping group name to color (hexadecimal or matplotlib color name).
-    standardize: bool
-        if True, applies z-score per column to normalize scales between blocks
-    show_var_names: bool
-        if True, shows variable names on the x axis
-    show_sample_names: bool
-        if True, shows sample IDs on the y axis
-    title: str
-        plot title
-    figsize: tuple
-        figure size (width, height)
-    cmap: LinearSegmentedColormap
-        name of the seaborn color palette to use
+    data = cim_data(
+        model,
+        comp=comp,
+        trim=trim,
+        dist_method=dist_method,
+        clust_method=clust_method,
+    )
+    matrix = data["mat"].to_numpy()
+    if color_blocks is None:
+        palette = brewer_paired(12)
+        color_blocks = {
+            name: palette[index % len(palette)]
+            for index, name in enumerate(data["blocks"])
+        }
+    if color_classes is None:
+        palette = mixo_colors(max(len(data["classes"]), 1))
+        color_classes = {
+            level: palette[index]
+            for index, level in enumerate(data["classes"])
+        }
 
-    Returns:
-    g: seaborn.matrix.ClusterGrid
-        seaborn grid object
-    """
-    if block_colors is None:
-        block_colors = {}
-    if group_colors is None:
-        group_colors = {}
-    
-    # ensures components is an iterable list
-    if isinstance(components, int):
-        components = [components]
-
-
-    # -- concatenate the data blocks (X matrices) from all blocks horizontally --
-    blocks = list(model.X_dict_.keys())
-    logger.info(f"Plotting CIM | blocks: {len(blocks)} | components: {components} | standardize: {standardize}")
-    df_concat_list = []
-    col_color_list = []
-
-    for block in blocks:
-        df_block = model.X_dict_[block]
-
-        # filter the variables selected by DIABLO (union over the requested components);
-        # if the model is not fitted or the block has no biomarkers, the full block is used
-        selected_features = set()
-        if getattr(model, "loadings_", None) is not None:
-            if block in model.loadings_:
-                for comp in components:
-                    if 1 <= comp <= model.loadings_[block].shape[1]:
-                        biomarkers = model.get_biomarkers(block=block, comp=comp)
-                        selected_features.update(biomarkers.index)
-        if selected_features:
-            df_block = df_block[[col for col in df_block.columns if col in selected_features]]
-
-        logger.debug(f"Block '{block}': {df_block.shape[1]} selected features (of {model.X_dict_[block].shape[1]}).")
-        df_concat_list.append(df_block)
-
-        # assign a block color to each column of the block
-        block_color = block_colors.get(block, 'grey')
-        col_color_list.extend([block_color] * df_block.shape[1])
-
-    df_concat = pd.concat(df_concat_list, axis=1).dropna()
-
-    logger.debug(f"Concatenated matrix: {df_concat.shape[0]} samples x {df_concat.shape[1]} features (after dropna).")
-
-    # if there are duplicated variable names between blocks, prefix them with the block name
-    if df_concat.columns.duplicated().any():
-        df_concat = pd.concat(
-            [df.add_prefix(f"{block}::") for df, block in zip(df_concat_list, blocks)],
-            axis=1
-        ).dropna()
-
-    # -- color mapping of rows (samples) by group --
-    sample_groups = model.Y_
-    if isinstance(sample_groups, pd.Series):
-        try:
-            sample_groups = sample_groups.loc[df_concat.index]
-        except KeyError:
-            sample_groups = pd.Series(sample_groups.to_numpy(), index=df_concat.index)
+    if ax is None:
+        fig, axis = plt.subplots(figsize=figsize)
     else:
-        sample_groups = pd.Series(sample_groups, index=df_concat.index)
-    
-    row_colors = sample_groups.map(group_colors)
-    row_colors.name = "Grupo"
-    
-    # map column colors (omic blocks)
-    col_colors = pd.Series(col_color_list, index=df_concat.columns, name="Bloque")
-    
+        axis = ax
+        fig = axis.figure
+    image = axis.imshow(matrix, aspect="auto", cmap=cmap, interpolation="nearest")
+    if show_var_names:
+        axis.set_xticks(np.arange(matrix.shape[1]))
+        axis.set_xticklabels(data["col.names"], rotation=90, fontsize=7)
+    else:
+        axis.set_xticks([])
+    if show_sample_names:
+        axis.set_yticks(np.arange(matrix.shape[0]))
+        axis.set_yticklabels(data["row.names"], fontsize=7)
+    else:
+        axis.set_yticks([])
+    # The colours of the blocks and of the classes are drawn on the sides.
+    for index, name in enumerate(data["blocks"]):
+        positions = [
+            position
+            for position, block in enumerate(data["block_of"])
+            if block == name
+        ]
+        if not positions:
+            continue
+        axis.plot(
+            [matrix.shape[1] + 0.5] * len(positions),
+            positions,
+            "|",
+            color=color_blocks.get(name, "grey"),
+            markersize=20,
+            markeredgewidth=2,
+            clip_on=False,
+        )
+    for index, level in enumerate(data["classes"]):
+        positions = [
+            position
+            for position, value in enumerate(data["row_colors"])
+            if value == level
+        ]
+        if not positions:
+            continue
+        axis.plot(
+            [-0.5] * len(positions),
+            positions,
+            "|",
+            color=color_classes.get(level, "grey"),
+            markersize=20,
+            markeredgewidth=2,
+            clip_on=False,
+        )
+    figure_colorbar = fig.colorbar(image, ax=axis, fraction=0.03)
+    figure_colorbar.set_label("Expression")
+    if title is not None:
+        axis.set_title(title)
 
-    # -- render with seaborn --
-    z_param = 1 if standardize else None
-    g = sns.clustermap(
-        df_concat,
-        row_colors=row_colors,
-        col_colors=col_colors,
-        cmap=cmap,
-        z_score=z_param,
-        xticklabels=show_var_names,
-        yticklabels=show_sample_names,
-        figsize=figsize,
-        dendrogram_ratio=(0.15, 0.15),
-        cbar_pos=(0.02, 0.75, 0.03, 0.15)
-    )
-    
-    # -- text and legends --
-  
-    g.figure.subplots_adjust(top=0.9, right=0.75) # adjust space for legends and title
-
-    # title
-    g.figure.suptitle(title, y=0.98, fontsize=14, weight="bold")
-    
-    # color key above the color palette
-    g.ax_cbar.set_title("Color Key", fontsize=10, pad=10)
-    
-    # legend for row and column colors
-    row_handles = [
-        mlines.Line2D([], [], color=color, marker='o', linestyle='None', markersize=7, label=label) 
-        for label, color in group_colors.items()
-    ]
-    
-    col_handles = [
-        mlines.Line2D([], [], color=color, marker='o', linestyle='None', markersize=7, label=label) 
-        for label, color in block_colors.items()
-    ]
-
-    # add row legend
-    leg_rows = g.ax_heatmap.legend(
-        handles=row_handles, 
-        title="Rows", 
-        loc='center left', 
-        bbox_to_anchor=(1.2, 0.6),
-        frameon=False,
-        title_fontproperties={'weight':'bold', 'size': 14},
-        fontsize=12
-    )
-    
-    g.ax_heatmap.add_artist(leg_rows)
-
-    # add column legend below
-    leg_cols = g.ax_heatmap.legend(
-        handles=col_handles, 
-        title="Columns", 
-        loc='center left', 
-        bbox_to_anchor=(1.2, 0.4), 
-        frameon=False, 
-        title_fontproperties={'weight':'bold', 'size': 14},
-        fontsize=12
-    )
-
-    logger.info("CIM plot created.")
-
-    return g
-
-
-
+    return PlotResult(fig=fig, ax=axis, data=data)

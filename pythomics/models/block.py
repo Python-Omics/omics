@@ -230,6 +230,24 @@ class BlockResult:
 
         return network(self, *args, **kwargs)
 
+    def plot_circos(self, *args, **kwargs):
+        """Draw the circular plot of the blocks of the model."""
+        from .visualizations.circos import plot_circos
+
+        return plot_circos(self, *args, **kwargs)
+
+    def plot_cim(self, *args, **kwargs):
+        """Draw the clustered image map of the blocks of the model."""
+        from .visualizations.cim import plot_cim
+
+        return plot_cim(self, *args, **kwargs)
+
+    def plot_diablo(self, *args, **kwargs):
+        """Draw the matrix of scatterplots of the blocks of the model."""
+        from .visualizations.plot_diablo import plot_diablo
+
+        return plot_diablo(self, *args, **kwargs)
+
 
 
 def _as_block(value, name: str) -> tuple[np.ndarray, list[str], list[str]]:
