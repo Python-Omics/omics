@@ -167,6 +167,8 @@ def _block_data(result, measure, dist, weighted: bool, sd: bool) -> dict:
                 error_rate_sd[f"{name}_{distance}"] = (
                     deviations[distance].loc[name].to_numpy()
                 )
+            else:
+                error_rate_sd[f"{name}_{distance}"] = np.nan
     return {
         "error_rate": error_rate,
         "error_rate_sd": error_rate_sd if sd else None,

@@ -48,6 +48,22 @@ def _fixture(name: str) -> dict:
     )
 
 
+def _blocks(dataset: str):
+    """Return the blocks and the classes of one dataset."""
+    if dataset == "nutrimouse":
+        data = load_nutrimouse()
+        blocks = {
+            "gene": data.gene.iloc[:, :40],
+            "lipid": data.lipid.iloc[:, :20],
+        }
+        return blocks, data.diet
+    data = load_breast_tcga()
+    blocks = {
+        name: data.train_blocks[name] for name in ("mrna", "mirna", "protein")
+    }
+    return blocks, data.train_subtype
+
+
 def _model(dataset: str, fixture: dict):
     """Return the block model of one dataset, with the initialisation of R."""
     if dataset == "nutrimouse":
@@ -272,3 +288,146 @@ def test_the_diablo_plot_matches_r(dataset):
             [data["correlations"][(first - 1, second - 1)]],
             f"{dataset} {key}",
         )
+
+
+def _perf_fixture(dataset: str) -> dict:
+    """Return the fixture of the assessment of one dataset."""
+    name = FIXTURES[dataset]
+    return json.loads(
+        (REFERENCE / f"block_perf_tune_{name}.json").read_text(encoding="utf-8")
+    )
+
+
+def _tune_fixture(dataset: str) -> dict:
+    """Return the fixture of the selection of one dataset."""
+    name = FIXTURES[dataset]
+    return json.loads(
+        (REFERENCE / f"block_tune_{name}.json").read_text(encoding="utf-8")
+    )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_performance_plot_of_the_blocks_matches_r(dataset):
+    """The error rates that the performance plot draws are the ones of R."""
+    from pythomics.models.block_assess import perf_block
+    from pythomics.visualizations.plot_perf import plot_perf
+
+    fixture = _perf_fixture(dataset)
+    model = _model(dataset, _fixture(dataset))
+    ncomp = 2
+    folds = [
+        [np.asarray(fold, dtype=int) for fold in repetition]
+        for repetition in fixture["folds"]
+    ]
+    values = fixture["initialisation"]
+    initialisations = [
+        [
+            [
+                [np.asarray(vector, dtype=float) for vector in item]
+                for item in values[
+                    fold_index * ncomp : (fold_index + 1) * ncomp
+                ]
+            ]
+            for fold_index in range(len(folds[0]))
+        ]
+    ]
+    assessment = perf_block(
+        model,
+        folds_list=folds,
+        nrepeat=len(folds),
+        dist=("all",),
+        initialisations=initialisations,
+    )
+
+    result = plot_perf(assessment, weighted=True)
+    reference = fixture["perf"]["weighted_vote_error_rate"]
+    # The rows of the matrix of the votes are the classes, the overall error
+    # rate and the balanced error rate.
+    overall = len(fixture["classes"])
+    for distance, rows in reference.items():
+        expected = np.asarray(rows, dtype=float)
+        frame = result.data["error_rate"]
+        computed = frame[f"Overall.ER_{distance}"].to_numpy()
+        assert computed.shape == expected.shape[-1:], f"{dataset} {distance}"
+        assert np.allclose(
+            computed, expected[overall], atol=ATOL
+        ), f"{dataset} {distance}"
+        if result.data["error_rate_sd"] is not None:
+            deviation = result.data["error_rate_sd"][f"Overall.ER_{distance}"]
+            assert deviation.shape == expected.shape[-1:], f"{dataset} {distance}"
+            if assessment.weighted_vote_error_rate_sd:
+                assert np.allclose(
+                    deviation.to_numpy(), expected[overall - 1], atol=ATOL
+                ), f"{dataset} {distance} sd"
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_tuning_plot_of_the_blocks_matches_r(dataset):
+    """The error rates that the tuning plot draws are the ones of R."""
+    from pythomics.models.block_assess import tune_block_plsda
+    from pythomics.visualizations.plot_tune import plot_tune
+
+    fixture = _tune_fixture(dataset)
+    variant = fixture["variants"]["BER_weighted"]
+    blocks, classes = _blocks(dataset)
+    # The selection of breast.TCGA uses a deterministic subset of the
+    # variables, as the reference does.
+    blocks = {
+        name: values[list(fixture["blocks"][name]["names"])]
+        for name, values in blocks.items()
+    }
+    ncomp = fixture["ncomp"]
+    nrepeat = fixture["nrepeat"]
+    n_folds = len(variant["folds"][0])
+    values = variant["initialisation"]
+    initialisations = []
+    base = 0
+    for component in range(1, ncomp + 1):
+        level = []
+        for repetition in range(nrepeat):
+            folds = []
+            for fold in range(n_folds):
+                start = base + (repetition * n_folds + fold) * component
+                folds.append(
+                    [
+                        [np.asarray(vector, dtype=float) for vector in item]
+                        for item in values[start : start + component]
+                    ]
+                )
+            level.append(folds)
+        initialisations.append(level)
+        base += nrepeat * n_folds * component
+    folds_list = [
+        [
+            [
+                np.asarray(fold, dtype=int)
+                for fold in variant["folds"][component * nrepeat + repetition]
+            ]
+            for repetition in range(nrepeat)
+        ]
+        for component in range(ncomp)
+    ]
+    outcome = tune_block_plsda(
+        blocks,
+        Y=classes,
+        ncomp=ncomp,
+        test_keepX=fixture["test_keepX"],
+        design=fixture["design"],
+        validation="Mfold",
+        nrepeat=nrepeat,
+        dist=("max.dist",),
+        measure="BER",
+        weighted=True,
+        folds_list=folds_list,
+        initialisations=initialisations,
+    )
+
+    result = plot_tune(outcome)
+    reference = variant["error_rate"]
+    for index, component in enumerate(result.data["components"]):
+        expected = np.asarray(reference, dtype=float)[:, index]
+        frame = result.data["frames"][component]
+        # The candidates are sorted by decreasing error rate.
+        assert np.allclose(
+            np.sort(expected)[::-1], frame["error"].to_numpy(), atol=ATOL
+        ), f"{dataset} {component}"
