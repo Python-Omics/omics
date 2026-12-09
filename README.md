@@ -207,10 +207,38 @@ print(selection.choice_ncomp)
 
 `perf_block` reproduce `mixOmics::perf.diablo` y `tune_block_plsda` y
 `tune_block_splsda` reproducen `mixOmics::tune.block.plsda`: las tasas de
-error por bloque, por distancia y por regla de voto, la desviación de las
-tasas sobre las repeticiones, el número de componentes óptimo y la selecci��n
-del número de variables de cada bloque. Ver
+error por bloque, por distancia y por regla de voto, la desviaci��n de las
+tasas sobre las repeticiones, el nǧmero de componentes ��ptimo y la selecci������n
+del nǧmero de variables de cada bloque. Ver
 [docs/block.md](docs/block.md).
+
+## Quick start: gr��ficos de DIABLO
+
+```python
+from pythomics.datasets import load_breast_tcga
+from pythomics.models import block_splsda
+from pythomics.visualizations import plot_circos, plot_cim, plot_diablo
+
+dataset = load_breast_tcga()
+model = block_splsda(
+    dataset.train_blocks, Y=dataset.train_subtype, ncomp=2, design=0.1,
+    keep_x={"mrna": [10, 5], "mirna": [5, 3], "protein": [2, 2]},
+)
+
+model.plot_indiv()          # un panel por bloque
+model.plot_var()            # círculos de correlación
+model.plot_loadings()       # un panel por bloque
+model.network(cutoff=0.3)   # red de similitud entre bloques
+model.plot_circos(cutoff=0.3, line=True)   # diagrama circular
+model.plot_cim()            # mapa de imagen agrupado
+model.plot_diablo(ncomp=1)  # matriz de dispersi��n entre bloques
+```
+
+Los gr��ficos de los bloques reproducen `mixOmics::plotIndiv`,
+`plotVar`, `plotLoadings`, `network`, `circosPlot`, `cimDiablo` y
+`plotDiablo`; los datos que dibujan coinciden con los de R. Ver
+[docs/plots.md](docs/plots.md).
+
 
 
 ## Example datasets

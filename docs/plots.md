@@ -39,6 +39,9 @@ that were drawn, so the figures can be verified instead of only looked at.
   - [`plot_tune`](#plot_tune)
   - [`network`](#network)
   - [`plot_arrow`](#plot_arrow)
+  - [`plot_circos`](#plot_circos)
+  - [`plot_cim`](#plot_cim)
+  - [`plot_diablo`](#plot_diablo)
   - [`PlotResult`](#plotresult)
   - [`select_var`](#select_var)
 - [Model support](#model-support)
@@ -438,6 +441,102 @@ to the centre of the unit square, as R does.
 The data of the plot are the key `"arrows"`, with the coordinates of both
 ends of every arrow, the group of every sample and its colour.
 
+### `plot_circos`
+
+```python
+plot_circos(
+    model,
+    cutoff=0.5,
+    comp=(1, 2),
+    blocks=None,
+    color_blocks=None,
+    color_cor=("#CE671C", "#343434"),
+    show_intra_links=False,
+    line=False,
+    var_names=None,
+    legend=True,
+    link_width=(0.1, 0.5),
+    segment_width=1.5,
+    title=None,
+    ax=None,
+    figsize=(10.0, 10.0),
+)
+```
+
+Draws the circular plot of the blocks of a model, as
+`mixOmics::circosPlot` does. The similarity matrix, the links above the
+cut-off and the expression profiles of the variables are the ones of R; the
+radial layout is the one of `pycirclize`, and not the one of R.
+
+- `cutoff`: the links whose absolute similarity is below this value are not
+  drawn.
+- `blocks`: the blocks drawn; every block of the model is drawn by default.
+- `show_intra_links`: whether the links between the variables of one block
+  are drawn; they are always part of the data.
+- `line`: whether the mean expression of the variables is drawn in the outer
+  ring.
+
+The data of the plot are the key `"M"` (the similarity matrix), the key
+`"links"` (the links above the cut-off) and the key `"profiles"` (the mean
+and the deviation of the expression of every variable in every class).
+
+### `plot_cim`
+
+```python
+plot_cim(
+    model,
+    comp=(1, 2),
+    trim=True,
+    dist_method=("euclidean", "euclidean"),
+    clust_method=("complete", "complete"),
+    color_blocks=None,
+    color_classes=None,
+    show_var_names=True,
+    show_sample_names=True,
+    title=None,
+    ax=None,
+    figsize=(12.0, 10.0),
+    cmap="Spectral_r",
+)
+```
+
+Draws the clustered image map of the blocks of a model, as
+`mixOmics::cimDiablo` does. The matrix of the map and the order of its rows
+and of its columns are the ones of R.
+
+- `trim`: the values of the matrix are trimmed to this range; `True` means
+  three, as in R.
+- `dist_method`: the distances of the rows and of the columns.
+- `clust_method`: the agglomeration methods of the rows and of the columns.
+
+The data of the plot are the key `"mat"` (the matrix that is drawn), the keys
+`"rowInd"` and `"colInd"` (the orders of the dendrogram) and the key
+`"raw"` (the matrix before the clustering).
+
+### `plot_diablo`
+
+```python
+plot_diablo(
+    model,
+    ncomp=1,
+    legend=True,
+    legend_ncol=None,
+    colors=None,
+    ax=None,
+    figsize=None,
+    title=None,
+)
+```
+
+Draws the matrix of scatterplots of the blocks of a model, as
+`mixOmics::plotDiablo` does. The upper triangle holds the scatterplots of the
+variates of the pairs of blocks, the lower triangle holds their
+correlations and the diagonal holds the names of the blocks.
+
+The data of the plot are the key `"variates"` (the variates of every block),
+the key `"correlations"` (the correlation of every pair of blocks) and the key
+`"blocks"`.
+
 ### `select_var`
 
 The variable selection of the models follows the shapes of R:
@@ -466,10 +565,14 @@ model.selectVar(comp=1)       # the R spelling
 | `pls`, `spls` | Yes | Yes | Yes | Yes | No |
 | `plsda`, `splsda` | Yes | Yes (block `X`) | Yes | Yes | Yes |
 | `rcc` | Yes | Yes | No (`selectVar` is missing in R) | Yes | No |
+| `block_pls`, `block_spls`, `block_plsda`, `block_splsda` | Yes | Yes | Yes | Yes | Yes |
 
 The `plot_perf` and `plot_tune` functions draw the results of the
 cross-validation and of the model selection of the PLS family, and `network`
-and `plot_arrow` draw the canonical models.
+and `plot_arrow` draw the canonical models. The functions `plot_circos`,
+`plot_cim` and `plot_diablo` draw the blocks of a model, and `plot_perf` and
+`plot_tune` draw the results of the assessment and of the selection of the
+block models.
 
 ---
 
@@ -524,6 +627,17 @@ and `plot_arrow` draw the canonical models.
 
 ## Intentional differences
 
+- **The radial layout of the circular plot.** The similarity matrix, the links
+  and the expression profiles of `plot_circos` are the ones of R, but the
+  radial layout is the one of `pycirclize`: the segments of the blocks, the
+  angles of the variables and the curves of the links are placed by
+  `pycirclize` and not by the internal routines of mixOmics. The data that the
+  plot draws are compared, not the pixels.
+- **The order of the columns of the clustered image map.** The variables that
+  have exactly the same values are interchangeable: the clustering of two
+  identical variables is a tie, and the two implementations do not break it in
+  the same way. The matrix that is drawn is the same.
+
 - **Rendering.** The figures are drawn with `matplotlib`, so the axes, the
   legends, the titles and the annotations are not identical to the `ggplot2`
   figures of R; the data that were drawn are identical.
@@ -567,6 +681,15 @@ and `plot_arrow` draw the canonical models.
 | Similarity matrix of the network | `network` | `network` | Exact at `atol=1e-6` |
 | Edges of the network | `network` | `network` | Exact |
 | Coordinates of the arrows | `plotArrow` | `plot_arrow` | Exact at `atol=1e-6` |
+| Similarity matrix of the blocks | `network` | `network` | Exact at `atol=1e-6` |
+| Edges of the blocks | `network` | `network` | Exact |
+| Similarity matrix of the circular plot | `circosPlot` | `plot_circos` | Exact at `atol=1e-6` |
+| Links of the circular plot | `circosPlot` | `plot_circos` | Exact |
+| Expression profiles of the circular plot | `circosPlot` | `plot_circos` | Exact at `atol=1e-6` |
+| Matrix of the clustered image map | `cimDiablo` | `plot_cim` | Exact at `atol=1e-6` |
+| Order of the rows and of the columns | `cimDiablo` | `plot_cim` | Exact, up to the variables that have the same values |
+| Variates of the blocks | `plotDiablo` | `plot_diablo` | Exact at `atol=1e-6` |
+| Correlations of the blocks | `plotDiablo` | `plot_diablo` | Exact at `atol=1e-6` |
 | Axes, legends and aesthetics | `ggplot2` | `matplotlib` | Different rendering |
 
 ---
@@ -580,6 +703,15 @@ models (PCA, PLS, sPLS, PLS-DA, sPLS-DA and RCC).
 ```bash
 pytest tests/comparison/plots_vs_r_fixture_test.py -q
 pytest tests/comparison/plots_vs_r_test.py -q -m r_oracle
+```
+
+The plots of the block models are compared with mixOmics on the `nutrimouse`
+and on the `breast.TCGA` data, with the initialisation of the loadings
+captured from R:
+
+```bash
+pytest tests/comparison/block_plots_vs_r_fixture_test.py -q
+pytest tests/comparison/block_plots_vs_r_test.py -q -m r_oracle
 ```
 
 - The fixture test compares the committed R fixtures with the Python plots.
@@ -604,9 +736,40 @@ Every value is far below the declared tolerance of `1e-6`.
 | `liver.toxicity` | `pca` | 1.8e-15 | 1.8e-15 | 5.6e-16 | 3.1e-16 | — | 3.1e-16 |
 | `multidrug` | `pca` | 2.7e-15 | 2.7e-15 | 2.2e-16 | 1.1e-16 | — | 1.1e-16 |
 
-### Sign differences
+### The plots of the block models
 
-The comparison of the plots is done **without** aligning the signs: every
+The plots of the block models are compared with the data that the functions of
+mixOmics compute, with the tolerance of `atol=1e-6`:
+
+| Output | Dataset | Maximum difference |
+| --- | --- | --- |
+| Variates of every block | `nutrimouse` | 2.7e-15 |
+| Average of the variates | `nutrimouse` | 2.7e-15 |
+| Correlations of the variables | `nutrimouse` | 9.9e-16 |
+| Loadings of the selected variables | `nutrimouse` | 7.2e-16 |
+| Contributions of the classes | `nutrimouse` | 1.1e-15 |
+| Similarity matrix of the network | `nutrimouse` | 1.2e-15 |
+| Similarity matrix of the circular plot | `nutrimouse` | 1.2e-15 |
+| Links of the circular plot | `nutrimouse` | 1.2e-15 |
+| Expression profiles of the circular plot | `nutrimouse` | 1.1e-15 |
+| Matrix of the clustered image map | `nutrimouse` | 0 (exact) |
+| Variates of the blocks | `nutrimouse` | 2.7e-15 |
+| Correlations of the blocks | `nutrimouse` | 2.8e-16 |
+| Variates of every block | `breast.TCGA` | 3.3e-14 |
+| Correlations of the variables | `breast.TCGA` | 8.7e-16 |
+| Similarity matrix of the network | `breast.TCGA` | 2.6e-15 |
+| Similarity matrix of the circular plot | `breast.TCGA` | 2.6e-15 |
+| Matrix of the clustered image map | `breast.TCGA` | 0 (exact) |
+| Variates of the blocks | `breast.TCGA` | 3.2e-14 |
+| Correlations of the blocks | `breast.TCGA` | 4.4e-16 |
+
+The order of the rows and of the columns of the clustered image map agrees
+with the one of R, except for the variables that have exactly the same values:
+the clustering of two identical variables is a tie, and the two
+implementations do not break it in the same way. The matrix that is drawn is
+the same.
+
+### Sign differences
 value is compared with the value of R as it is. **No sign flip was measured**
 on any of the outputs, on any of the five datasets: the largest difference is
 `2.5e-14` and it comes from the principal components of the `nutrimouse`
@@ -660,6 +823,13 @@ The figures below are produced by the commands of this page, with the
 | --- | --- | --- | --- |
 | ![Sample plot](images/plot_indiv_da.png) | ![Predicted background](images/plot_indiv_da_background.png) | ![Correlation circle](images/plot_var_da.png) | ![Loading plot](images/plot_loadings_da.png) |
 
+The figures below are the plots of the blocks of the `breast.TCGA` data, the
+example of DIABLO of mixOmics.
+
+| Matrix of scatterplots | Circular plot | Clustered image map |
+| --- | --- | --- |
+| ![Matrix of scatterplots](images/plot_diablo_breastTCGA.png) | ![Circular plot](images/plot_circos_breastTCGA.png) | ![Clustered image map](images/plot_cim_breastTCGA.png) |
+
 ---
 
 ## Limitations and out of scope
@@ -676,7 +846,8 @@ The figures below are produced by the commands of this page, with the
 - The `network` function does not support the discriminant models, whose
   outcome is a factor, and the `plot_arrow` function does not support them
   either, as in R.
-- The `cim`, `biplot` and the other mixOmics figures are not part of this API.
+- The `cim`, `biplot` and the other mixOmics figures are not part of this API,
+  except for the clustered image map of the blocks, which is `plot_cim`.
 - `plot_pca` of `pythomics.visualizations.scatter` is a `seaborn` wrapper for
   a quick look at a data frame; it is not the generic sample plot of this
   page.

@@ -831,10 +831,10 @@ The following features of mixOmics are not implemented yet:
 - the multi-model exploration of the sparse models, that is, the combinations
   of several values of `keepX` for one block;
 - `wrapper.rgcca` and `wrapper.sgcca`, which share the engine of the block
-  models but have their own arguments; they are out of scope;
-- the figures of the block models (`plotDiablo`, `circosPlot`, `cimDiablo` and
-  the sample, variable and loading plots of the blocks), which are the
-  subject of the session after that.
+  models but have their own arguments; they are out of scope.
+
+The plots of the block models are implemented and verified against mixOmics;
+see [docs/plots.md](plots.md).
 
 
 
