@@ -20,7 +20,15 @@ import numpy as np
 import pandas as pd
 
 from ._palette import adjust_color, brewer_paired, green_red
-from ._plot_common import PlotResult, block_data, block_names, block_variates, feature_names
+from ._plot_common import (
+    PlotResult,
+    block_data,
+    block_loadings,
+    block_names,
+    block_variates,
+    feature_names,
+    is_block_model,
+)
 
 
 def _pairwise_correlation(data: np.ndarray, variates: np.ndarray) -> np.ndarray:
@@ -124,6 +132,110 @@ def network_matrix(model, comp=None) -> tuple[np.ndarray, list[str], list[str]]:
     return matrix, list(names_x), list(names_y)
 
 
+def network_matrices(
+    model, comp=None, blocks=None
+) -> list[tuple[np.ndarray, list[str], list[str]]]:
+    """Return the similarity matrices of the blocks of a model.
+
+    The block models compute one similarity matrix for every pair of blocks:
+    the correlations of the variables of a block with the variates of the
+    block, multiplied by the correlations of the variables of the other block
+    with its own variates, on the components that the two blocks share.
+
+    Parameters
+    ----------
+    model : object
+        A fitted block model.
+    comp : dict, optional
+        The components of every block; every component of the model is used by
+        default.
+    blocks : sequence of str, optional
+        The blocks of the network; every block with more than one component is
+        used by default.
+
+    Returns
+    -------
+    list of tuple
+        The similarity matrices, with the names of the variables of the two
+        blocks of every pair.
+    """
+    available = [
+        name
+        for name in block_names(model)
+        if int(model.ncomp[name]) > 1
+    ]
+    if blocks is None:
+        blocks = available
+    else:
+        blocks = [str(block) for block in blocks]
+        unknown = [block for block in blocks if block not in available]
+        if unknown:
+            raise ValueError(
+                "One element of 'blocks' does not match with the names of the blocks"
+            )
+    if len(blocks) < 2:
+        raise ValueError("the network needs at least two blocks")
+    if comp is None:
+        components = {
+            name: list(range(1, int(model.ncomp[name]) + 1)) for name in blocks
+        }
+    elif isinstance(comp, dict):
+        components = {name: [int(value) for value in comp[name]] for name in blocks}
+    else:
+        components = {
+            name: [int(value) for value in comp] for name in blocks
+        }
+    for name in blocks:
+        values = components[name]
+        if any(value < 1 or value > int(model.ncomp[name]) for value in values):
+            raise ValueError(
+                f"the elements of 'comp' for block '{name}' must be <= "
+                f"{int(model.ncomp[name])}"
+            )
+
+    coordinates = {}
+    kept_names = {}
+    for name in blocks:
+        data = block_data(model, name)
+        loadings = np.asarray(block_loadings(model, name), dtype=float)
+        columns = [value - 1 for value in components[name]]
+        # The sparse models only keep the variables that they select on the
+        # drawn components.
+        keep = np.abs(loadings[:, columns]).sum(axis=1) > 0
+        if not keep.any():
+            keep = np.ones(loadings.shape[0], dtype=bool)
+        variates = np.asarray(block_variates(model, name), dtype=float)
+        coordinates[name] = np.asarray(
+            _pairwise_correlation(data[:, keep], variates[:, columns]), dtype=float
+        )
+        names = feature_names(model, name)
+        kept_names[name] = [
+            f"{value}_{name}" for value, selected in zip(names, keep) if selected
+        ]
+
+    results = []
+    for first in range(len(blocks) - 1):
+        for second in range(first + 1, len(blocks)):
+            left = blocks[first]
+            right = blocks[second]
+            shared = sorted(set(components[left]) & set(components[right]))
+            if not shared:
+                raise ValueError(
+                    f"comp of block {left} is {components[left]} but comp of "
+                    f"block {right} is {components[right]}"
+                )
+            left_columns = [value - 1 for value in components[left] if value in shared]
+            right_columns = [
+                value - 1 for value in components[right] if value in shared
+            ]
+            matrix = (
+                coordinates[left][:, left_columns]
+                @ coordinates[right][:, right_columns].T
+            )
+            results.append((matrix, kept_names[left], kept_names[right]))
+    return results
+
+
 def network(
     model,
     comp=None,
@@ -144,9 +256,11 @@ def network(
     Parameters
     ----------
     model : object
-        A fitted PLS, sPLS or RCC model.
-    comp : sequence of int, optional
-        The components of the similarity matrix.
+        A fitted PLS, sPLS, RCC or block model.
+    comp : sequence of int or dict, optional
+        The components of the similarity matrix; every component of the model
+        is used by default.  The block models take a dictionary with one entry
+        per block.
     cutoff : float, default=0.0
         The edges whose absolute weight is below this value are not drawn.
     colors : sequence of str, optional
@@ -170,8 +284,12 @@ def network(
     import matplotlib.pyplot as plt
     import networkx as nx
 
-    matrix, names_x, names_y = network_matrix(model, comp)
-    weights = matrix.reshape(-1)
+    if is_block_model(model):
+        matrices = network_matrices(model, comp)
+    else:
+        matrix, names_x, names_y = network_matrix(model, comp)
+        matrices = [(matrix, list(names_x), list(names_y))]
+    weights = np.concatenate([values.reshape(-1) for values, _, _ in matrices])
     if round(float(np.max(np.abs(weights))), 2) == 0:
         raise ValueError(
             "There is no correlation between these blocks whith these components."
@@ -188,15 +306,33 @@ def network(
     palette = list(colors) if colors is not None else green_red(100)
     bins, edge_colors, breaks = _bin_color(weights, float(cutoff), palette)
 
-    edges = pd.DataFrame(
-        {
-            "from": np.repeat(names_x, len(names_y)),
-            "to": np.tile(names_y, len(names_x)),
-            "weight": weights,
-            "bin": bins,
-            "color": edge_colors,
-        }
-    )
+    frames = []
+    node_frames = []
+    offset = 0
+    for matrix, names_x, names_y in matrices:
+        values = matrix.reshape(-1)
+        frames.append(
+            pd.DataFrame(
+                {
+                    "from": np.repeat(names_x, len(names_y)),
+                    "to": np.tile(names_y, len(names_x)),
+                    "weight": values,
+                    "bin": bins[offset : offset + values.size],
+                    "color": edge_colors[offset : offset + values.size],
+                }
+            )
+        )
+        node_frames.append(
+            pd.DataFrame(
+                {
+                    "name": list(names_x) + list(names_y),
+                    "group": ["x"] * len(names_x) + ["y"] * len(names_y),
+                }
+            )
+        )
+        offset += values.size
+    edges = pd.concat(frames, ignore_index=True)
+    nodes = pd.concat(node_frames, ignore_index=True)
     edges = edges[np.abs(edges["weight"].to_numpy()) >= float(cutoff)].reset_index(
         drop=True
     )
@@ -264,7 +400,18 @@ def network(
         fig=fig,
         ax=axis,
         data={
-            "M": pd.DataFrame(matrix, index=names_x, columns=names_y),
+            "M": {
+                f"{names_x[0].rsplit('_', 1)[-1]}|{names_y[0].rsplit('_', 1)[-1]}": pd.DataFrame(
+                    matrix, index=names_x, columns=names_y
+                )
+                for matrix, names_x, names_y in matrices
+            }
+            if len(matrices) > 1
+            else pd.DataFrame(matrices[0][0], index=matrices[0][1], columns=matrices[0][2]),
+            "matrices": [
+                pd.DataFrame(matrix, index=names_x, columns=names_y)
+                for matrix, names_x, names_y in matrices
+            ],
             "nodes": nodes,
             "edges": edges,
             "cutoff": float(cutoff),

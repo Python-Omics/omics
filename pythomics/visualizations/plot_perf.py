@@ -114,6 +114,70 @@ def _discriminant_data(result, measure, dist) -> dict:
     }
 
 
+def _block_data(result, measure, dist, weighted: bool, sd: bool) -> dict:
+    """Return the data of the performance plot of a block model.
+
+    The error rates of the votes of the blocks are drawn, as the
+    ``plot.perf.sgccda.mthd`` method of mixOmics does: the overall error rate
+    and the balanced error rate of the majority or of the weighted vote, one
+    series per distance.
+    """
+    votes = (
+        result.weighted_vote_error_rate
+        if weighted
+        else result.majority_vote_error_rate
+    )
+    deviations = (
+        result.weighted_vote_error_rate_sd
+        if weighted
+        else result.majority_vote_error_rate_sd
+    )
+    distances = list(votes)
+    if "all" in dist:
+        dist = distances
+    else:
+        dist = [value for value in dist if value in distances]
+    if not dist:
+        raise ValueError(
+            "'dist' should be among the ones used in your call to 'perf': "
+            + ", ".join(distances)
+        )
+    measures = ["Overall.BER", "Overall.ER"]
+    if "all" in measure or measure is None:
+        selected = measures
+    else:
+        selected = [
+            value
+            for value, name in (("Overall.BER", "BER"), ("Overall.ER", "overall"))
+            if name in measure or value in measure
+        ]
+    if not selected:
+        raise ValueError(
+            "'measure' should be among the ones used in your call to 'perf': "
+            + ", ".join(["BER", "overall"])
+        )
+    components = list(next(iter(votes.values())).columns)
+    error_rate = pd.DataFrame(index=components)
+    error_rate_sd = pd.DataFrame(index=components)
+    for name in selected:
+        for distance in dist:
+            frame = votes[distance]
+            error_rate[f"{name}_{distance}"] = frame.loc[name].to_numpy()
+            if sd and deviations is not None and distance in deviations:
+                error_rate_sd[f"{name}_{distance}"] = (
+                    deviations[distance].loc[name].to_numpy()
+                )
+    return {
+        "error_rate": error_rate,
+        "error_rate_sd": error_rate_sd if sd else None,
+        "measures": selected,
+        "dist": dist,
+        "components": components,
+        "weighted": bool(weighted),
+        "blocks": list(result.error_rate),
+    }
+
+
 def plot_perf(
     result,
     criterion: str = "MSEP",
@@ -121,6 +185,7 @@ def plot_perf(
     dist=("all",),
     overlay: str = "all",
     sd: bool | None = None,
+    weighted: bool = True,
     colors=None,
     ax=None,
     figsize: tuple[float, float] = (8.0, 6.0),
@@ -130,7 +195,7 @@ def plot_perf(
 
     Parameters
     ----------
-    result : PerfPLSResult or PerfPLSDAResult
+    result : PerfPLSResult, PerfPLSDAResult or BlockPerfResult
         The assessed model.
     criterion : str, default="MSEP"
         The measure of the regression models that is drawn; the measures of
@@ -146,6 +211,9 @@ def plot_perf(
     sd : bool, optional
         Whether the deviation of the repetitions is drawn. The deviation is
         drawn when the assessment was repeated at least three times.
+    weighted : bool, default=True
+        Whether the weighted vote or the majority vote is drawn, for the block
+        models.
     colors : sequence of str, optional
         The colours of the series.
     ax : matplotlib.axes.Axes or list of matplotlib.axes.Axes, optional
@@ -162,11 +230,85 @@ def plot_perf(
     """
     import matplotlib.pyplot as plt
 
+    if hasattr(result, "majority_vote_error_rate"):
+        return _plot_block(
+            result, measure, dist, overlay, sd, weighted, colors, ax, figsize, title
+        )
     if hasattr(result, "error_rate"):
         return _plot_discriminant(
             result, measure, dist, overlay, sd, colors, ax, figsize, title
         )
     return _plot_regression(result, criterion, sd, colors, ax, figsize, title)
+
+
+def _plot_block(
+    result, measure, dist, overlay, sd, weighted, colors, ax, figsize, title
+) -> PlotResult:
+    """Draw the error rate of the votes of a block model."""
+    import matplotlib.pyplot as plt
+
+    if sd is None:
+        sd = result.majority_vote_error_rate_sd is not None
+    data = _block_data(result, measure, dist, bool(weighted), bool(sd))
+    palette = mixo_colors(len(data["dist"]), colors)
+    components = np.arange(1, len(data["components"]) + 1, dtype=float)
+
+    if overlay == "measure":
+        panels = data["dist"]
+    elif overlay == "dist":
+        panels = data["measures"]
+    else:
+        panels = [None]
+
+    if ax is None:
+        fig, axes = plt.subplots(
+            1, len(panels), figsize=(figsize[0] * len(panels), figsize[1]),
+            squeeze=False,
+        )
+        axes = list(axes.ravel())
+    else:
+        axes = list(np.atleast_1d(ax))
+        fig = axes[0].figure
+
+    for axis, panel in zip(axes, panels):
+        if panel is None:
+            series = list(data["error_rate"].columns)
+        elif panel in data["dist"]:
+            series = [f"{name}_{panel}" for name in data["measures"]]
+        else:
+            series = [f"{panel}_{distance}" for distance in data["dist"]]
+        for name in series:
+            values = data["error_rate"][name].to_numpy()
+            distance = name.split("_", 1)[1]
+            color = palette[data["dist"].index(distance)]
+            axis.plot(components, values, color=color, marker="o", linewidth=2)
+            if sd and data["error_rate_sd"] is not None:
+                deviation = data["error_rate_sd"][name].to_numpy()
+                axis.errorbar(
+                    components,
+                    values,
+                    yerr=deviation,
+                    fmt="none",
+                    ecolor=color,
+                    capsize=3,
+                )
+        axis.set_xticks(components)
+        axis.set_xticklabels(data["components"])
+        axis.set_xlabel("Component")
+        axis.set_ylabel("Classification error rate")
+        if panel is not None:
+            axis.set_title(str(panel))
+
+    if title is not None:
+        fig.suptitle(title)
+
+    data["overlay"] = overlay
+    data["colors"] = palette
+    return PlotResult(
+        fig=fig,
+        ax=axes if len(axes) > 1 else axes[0],
+        data=data,
+    )
 
 
 def _plot_regression(

@@ -116,6 +116,20 @@ class BlockPerfResult:
         """Return a short representation of the result."""
         return f"BlockPerfResult(blocks={list(self.error_rate)})"
 
+    def plot(self, **kwargs):
+        """Draw the performance of the assessment, as ``perf`` does."""
+        from ..visualizations.plot_perf import plot_perf
+
+        return plot_perf(self, **kwargs)
+
+    def print(self):
+        """Print a short report of the error rates."""
+        text = "Error rate of the blocks:\n"
+        for name, frame in self.error_rate.items():
+            text += f"{name}:\n{frame.to_string()}\n"
+        print(text)
+        return text
+
 
 @dataclass
 class BlockTuneResult:
@@ -159,6 +173,19 @@ class BlockTuneResult:
     def __repr__(self) -> str:
         """Return a short representation of the result."""
         return f"BlockTuneResult(measure={self.measure!r})"
+
+    def plot(self, **kwargs):
+        """Draw the result of the selection, as ``tune`` does."""
+        from ..visualizations.plot_tune import plot_tune
+
+        return plot_tune(self, **kwargs)
+
+    def print(self):
+        """Print a short report of the error rates of the candidates."""
+        text = "Error rate of the candidates:\n"
+        text += f"{self.error_rate.to_string()}\n"
+        print(text)
+        return text
 
 
 def _distances(dist) -> list[str]:

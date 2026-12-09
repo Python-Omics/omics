@@ -209,6 +209,39 @@ def plot_tune_spca(
     )
 
 
+def _block_data(result, sd: bool) -> dict:
+    """Return the data of the tuning plot of a block model.
+
+    The candidates of every component are sorted by decreasing error rate, as
+    the ``plot.tune.block.splsda`` method of mixOmics does.
+    """
+    error = result.error_rate
+    deviations = result.error_rate_sd
+    components = list(error.columns)
+    frames = {}
+    for component in components:
+        values = error[component].to_numpy()
+        order = np.argsort(-values, kind="stable")
+        frame = pd.DataFrame(
+            {
+                "name": list(error.index),
+                "error": values[order],
+            }
+        )
+        if sd and deviations is not None:
+            frame["error_sd"] = deviations[component].to_numpy()[order]
+        frames[component] = frame
+    return {
+        "error_rate": error,
+        "error_rate_sd": deviations,
+        "frames": frames,
+        "components": components,
+        "candidates": list(error.index),
+        "choice_keep_x": result.choice_keep_x,
+        "measure": result.measure,
+    }
+
+
 def plot_tune(
     result,
     measure: str | None = None,
@@ -223,7 +256,7 @@ def plot_tune(
 
     Parameters
     ----------
-    result : TunePLSResult or TuneSPLSResult
+    result : TunePLSResult, TuneSPLSResult or BlockTuneResult
         The tuned model.
     measure : str, optional
         The criterion of the regression models that is drawn; ``"cor"`` and
@@ -250,9 +283,72 @@ def plot_tune(
     """
     import matplotlib.pyplot as plt
 
+    if hasattr(result, "choice_keep_x") and hasattr(result, "measure"):
+        return _plot_block(result, sd, colors, ax, figsize, title)
     if hasattr(result, "measure_pred"):
         return _plot_regression(result, measure, sd, colors, ax, figsize, title)
     return _plot_discriminant(result, optimal, sd, colors, ax, figsize, title)
+
+
+def _plot_block(result, sd, colors, ax, figsize, title) -> PlotResult:
+    """Draw the error rate of the candidates of a block model."""
+    import matplotlib.pyplot as plt
+
+    if sd is None:
+        sd = result.error_rate_sd is not None
+    data = _block_data(result, bool(sd))
+    palette = mixo_colors(len(data["components"]), colors)
+    label = (
+        "Classification error rate"
+        if data["measure"] == "overall"
+        else "Balanced error rate"
+    )
+
+    if ax is None:
+        fig, axes = plt.subplots(
+            1,
+            len(data["components"]),
+            figsize=(figsize[0] * len(data["components"]), figsize[1]),
+            squeeze=False,
+        )
+        axes = list(axes.ravel())
+    else:
+        axes = list(np.atleast_1d(ax))
+        fig = axes[0].figure
+
+    for index, (axis, component) in enumerate(zip(axes, data["components"])):
+        frame = data["frames"][component]
+        positions = np.arange(len(frame))
+        axis.barh(
+            positions,
+            frame["error"].to_numpy(),
+            color=palette[index],
+            height=0.7,
+        )
+        if sd and "error_sd" in frame:
+            deviation = frame["error_sd"].to_numpy()
+            axis.errorbar(
+                frame["error"].to_numpy(),
+                positions,
+                xerr=deviation,
+                fmt="none",
+                ecolor="black",
+                capsize=3,
+            )
+        axis.set_yticks(positions)
+        axis.set_yticklabels(frame["name"])
+        axis.set_xlabel("Number of selected features for each block")
+        axis.set_ylabel(label)
+        axis.set_title(str(component))
+
+    if title is not None:
+        fig.suptitle(title)
+
+    return PlotResult(
+        fig=fig,
+        ax=axes if len(axes) > 1 else axes[0],
+        data=data,
+    )
 
 
 def _plot_discriminant(result, optimal, sd, colors, ax, figsize, title) -> PlotResult:
