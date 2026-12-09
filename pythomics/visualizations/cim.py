@@ -33,6 +33,7 @@ from ._plot_common import (
     ind_matrix,
     is_block_model,
     mixo_colors,
+    sample_names,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,23 +89,43 @@ def _merge_tree(linkage: np.ndarray) -> list:
     return nodes[-1]
 
 
-def _reorder(node, values: np.ndarray) -> None:
-    """Reorder the leaves of a tree, as the ``reorder`` method of R does."""
-    if isinstance(node, int):
-        return
-    _reorder(node[0], values)
-    _reorder(node[1], values)
-    left = _mean(node[0], values)
-    right = _mean(node[1], values)
-    if left > right:
-        node[0], node[1] = node[1], node[0]
+def _reorder(node, values: np.ndarray) -> float:
+    """Reorder the leaves of a tree, as the ``reorder`` method of R does.
 
-
-def _mean(node, values: np.ndarray) -> float:
-    """Return the mean of the values of the leaves of a branch."""
+    The children of every node are sorted by the sum of the values of their
+    leaves, and the value of a node is that sum.
+    """
     if isinstance(node, int):
         return float(values[node])
-    return float(np.mean([_mean(node[0], values), _mean(node[1], values)]))
+    left = _reorder(node[0], values)
+    right = _reorder(node[1], values)
+    if left > right:
+        node[0], node[1] = node[1], node[0]
+        left, right = right, left
+    return left + right
+
+
+def _r_dist_euclidean(values: np.ndarray) -> np.ndarray:
+    """Return the Euclidean distances of the rows of a matrix, as R does.
+
+    The squared differences are accumulated one column at a time, as the
+    ``dist`` function of R does; the last bits of the distances differ from
+    the ones of ``scipy``, and the clustering of the columns follows them.
+    """
+    import math
+
+    data = np.asarray(values, dtype=float)
+    n, p = data.shape
+    distances = np.zeros((n, n), dtype=float)
+    for row in range(n):
+        for other in range(row):
+            total = 0.0
+            for column in range(p):
+                difference = data[row, column] - data[other, column]
+                total += difference * difference
+            distances[row, other] = math.sqrt(total)
+            distances[other, row] = distances[row, other]
+    return distances
 
 
 def _distance(values: np.ndarray, method: str) -> np.ndarray:
@@ -115,11 +136,60 @@ def _distance(values: np.ndarray, method: str) -> np.ndarray:
         correlation = np.corrcoef(np.asarray(values, dtype=float).T)
         correlation = np.nan_to_num(correlation, nan=0.0)
         return pdist(correlation.T, metric="euclidean")
+    if method == "euclidean":
+        return _r_dist_euclidean(values)[np.triu_indices(values.shape[0], 1)]
     return pdist(np.asarray(values, dtype=float), metric=method)
+
+
+def _hclust_complete(distance: np.ndarray) -> np.ndarray:
+    """Return the merge matrix of the complete linkage, as R's hclust does.
+
+    The pairs are scanned in the order of the indices and the first minimum
+    wins, and the new cluster takes the index of the number of the merges;
+    the distances of the new cluster are the largest ones of the two merged
+    clusters.
+    """
+    n = distance.shape[0]
+    values = np.zeros((2 * n, 2 * n), dtype=float)
+    values[:n, :n] = np.array(distance, dtype=float)
+    active = np.zeros(2 * n, dtype=bool)
+    active[:n] = True
+    merge = []
+    for step in range(n - 1):
+        best = None
+        best_value = np.inf
+        for i in range(2 * n):
+            if not active[i]:
+                continue
+            for j in range(i + 1, 2 * n):
+                if not active[j]:
+                    continue
+                value = values[i, j]
+                if value < best_value:
+                    best_value = value
+                    best = (i, j)
+        i, j = best
+        merge.append([i, j])
+        new = n + step
+        for other in range(2 * n):
+            if not active[other] or other == i or other == j:
+                continue
+            largest = max(values[other, i], values[other, j])
+            values[other, new] = largest
+            values[new, other] = largest
+        active[i] = False
+        active[j] = False
+        active[new] = True
+    return np.asarray(merge, dtype=float)
 
 
 def _linkage(values: np.ndarray, method: str, distance: str) -> np.ndarray:
     """Return the merge matrix of the hierarchical clustering of some rows."""
+    from scipy.spatial.distance import squareform
+
+    if method == "complete" and distance == "euclidean":
+        condensed = _distance(values, distance)
+        return _hclust_complete(squareform(condensed))
     from scipy.cluster.hierarchy import linkage
 
     condensed = _distance(values, distance)
@@ -200,9 +270,7 @@ def cim_data(
         selected = data[:, keep[name]]
         matrix.append(selected)
         names.extend(
-            f"{value}_{name}"
-            for value, flag in zip(labels[name], keep[name])
-            if flag
+            value for value, flag in zip(labels[name], keep[name]) if flag
         )
         block_of.extend([name] * int(keep[name].sum()))
     values = np.hstack(matrix) if matrix else np.zeros((0, 0))
@@ -210,39 +278,18 @@ def cim_data(
     if trim is not None:
         values = np.clip(values, -trim, trim)
 
-    # The columns are centred, as the ``scale`` function of R does.
-    if center:
-        values = values - values.mean(axis=0)
-    if scale:
-        deviation = values.std(axis=0, ddof=1)
-        deviation[deviation == 0] = 1.0
-        values = values / deviation
+    frame = pd.DataFrame(values, index=sample_names(model), columns=names)
 
-    frame = pd.DataFrame(values, index=None, columns=names)
-
-    # The correlations of the variables with the components, used to cluster
-    # the columns.
-    from .circos import _pairwise_correlation
-
-    correlations = []
-    for name in available:
-        data = block_data(model, name)
-        variates = np.asarray(block_variates(model, name), dtype=float)
-        correlations.append(
-            _pairwise_correlation(data[:, keep[name]], variates[:, columns])
-        )
-    correlations = np.vstack(correlations) if correlations else np.zeros((0, 0))
-
-    # The order of the rows, from the clustering of the variates.
-    variates = np.asarray(block_variates(model, available[0]), dtype=float)
+    # The order of the rows and of the columns comes from the clustering of
+    # the matrix itself, as the matrix branch of ``cim`` does.
     row_order = list(range(values.shape[0]))
     column_order = list(range(values.shape[1]))
     if cluster in ("both", "row"):
-        linkage = _linkage(variates[:, columns], clust_method[0], dist_method[0])
-        row_order = _leaf_order(linkage, variates[:, columns].mean(axis=1))
+        linkage = _linkage(values, clust_method[0], dist_method[0])
+        row_order = _leaf_order(linkage, values.mean(axis=1))
     if cluster in ("both", "column"):
-        linkage = _linkage(correlations, clust_method[1], dist_method[1])
-        column_order = _leaf_order(linkage, correlations.mean(axis=1))
+        linkage = _linkage(values.T, clust_method[1], dist_method[1])
+        column_order = _leaf_order(linkage, values.mean(axis=0))
 
     ordered = frame.iloc[row_order, column_order]
     if transpose:
@@ -262,6 +309,7 @@ def cim_data(
 
     return {
         "mat": ordered,
+        "raw": frame,
         "rowInd": list(row_order),
         "colInd": list(column_order),
         "row.names": list(frame.index[row_order]),

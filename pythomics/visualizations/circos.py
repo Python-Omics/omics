@@ -159,16 +159,17 @@ def circos_data(
         block_of.extend([name] * len(names[name]))
     frame = pd.DataFrame(matrix, index=variables, columns=variables)
 
-    # The links above the cut-off.
+    # The links above the cut-off; the pairs are listed by the columns of the
+    # matrix, as the ``melt`` function of R does.  The links between the
+    # variables of one block are kept, as in R; they are only hidden by the
+    # drawing.
     links = []
-    for i in range(len(variables)):
-        for j in range(len(variables)):
+    for j in range(len(variables)):
+        for i in range(len(variables)):
             if i == j:
                 continue
             value = float(matrix[i, j])
             if abs(value) < float(cutoff):
-                continue
-            if not show_intra_links and block_of[i] == block_of[j]:
                 continue
             links.append(
                 {
@@ -352,6 +353,8 @@ def plot_circos(
         for index, variable in enumerate(data["profiles"][name]["names"]):
             positions_of[variable] = (name, index)
     for link in data["links"].itertuples(index=False):
+        if not show_intra_links and link.chr1 == link.chr2:
+            continue
         first = positions_of[link.feat1]
         second = positions_of[link.feat2]
         color = color_cor[0] if link.value > 0 else color_cor[1]
