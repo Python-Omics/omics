@@ -337,12 +337,6 @@ def network(
         drop=True
     )
 
-    nodes = pd.DataFrame(
-        {
-            "name": list(names_x) + list(names_y),
-            "group": ["x"] * len(names_x) + ["y"] * len(names_y),
-        }
-    )
     degree = nodes["name"].isin(
         np.concatenate([edges["from"].to_numpy(), edges["to"].to_numpy()])
     )
