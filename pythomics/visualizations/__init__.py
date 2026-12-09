@@ -18,6 +18,7 @@ from .plot_tune import plot_tune, plot_tune_spca
 from .plot_var import plot_var
 from .circos import plot_circos
 from .cim import plot_cim
+from .plot_diablo import plot_diablo
 from .volcano import plot_volcano
 from .scatter import plot_pca
 from .relevance_network import plot_network
@@ -42,6 +43,7 @@ __all__ = [
     'plot_tune_spca',
     'plot_circos',
     'plot_cim',
+    'plot_diablo',
     'plot_volcano',
     'plot_pca',
     'plot_network',
