@@ -44,6 +44,9 @@ class DIABLOWrapper(BaseEstimator, TransformerMixin):
         :func:`pythomics.models.block.block_splsda` fits the same model
         without R.  This class raises a ``DeprecationWarning`` when it is
         fitted, and it needs ``rpy2`` and a working R installation.
+        The plots of the blocks do not need it any more: the circular plot,
+        the clustered image map and the matrix of scatterplots read the
+        native block models.
     """
 
     def __init__(self, n_components=2, design=None, keepX=None):
@@ -267,7 +270,9 @@ class DIABLOWrapper(BaseEstimator, TransformerMixin):
     def fit_transform(self, X_dict, Y):
         return self.fit(X_dict, Y).transform(X_dict)
 
-    # temporarily added to satisfy plot_circos()
+    # Kept for the compatibility with the previous version of the circular
+    # plot; the plot of the blocks uses the native block models and does not
+    # need the wrapper.
     def get_expression_means(self, active_features, groups):
         """
         Computes raw expression means per group
