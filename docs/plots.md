@@ -690,6 +690,8 @@ block models.
 | Order of the rows and of the columns | `cimDiablo` | `plot_cim` | Exact, up to the variables that have the same values |
 | Variates of the blocks | `plotDiablo` | `plot_diablo` | Exact at `atol=1e-6` |
 | Correlations of the blocks | `plotDiablo` | `plot_diablo` | Exact at `atol=1e-6` |
+| Error rates of the votes of the blocks | `plot.perf.sgccda.mthd` | `plot_perf` | Exact at `atol=1e-6` |
+| Error rate of the candidates of the blocks | `plot.tune.block.splsda` | `plot_tune` | Exact at `atol=1e-6` |
 | Axes, legends and aesthetics | `ggplot2` | `matplotlib` | Different rendering |
 
 ---
@@ -755,6 +757,8 @@ mixOmics compute, with the tolerance of `atol=1e-6`:
 | Matrix of the clustered image map | `nutrimouse` | 0 (exact) |
 | Variates of the blocks | `nutrimouse` | 2.7e-15 |
 | Correlations of the blocks | `nutrimouse` | 2.8e-16 |
+| Error rates of the votes of the blocks | `nutrimouse` | 0 (exact) |
+| Error rate of the candidates of the blocks | `nutrimouse` | 0 (exact) |
 | Variates of every block | `breast.TCGA` | 3.3e-14 |
 | Correlations of the variables | `breast.TCGA` | 8.7e-16 |
 | Similarity matrix of the network | `breast.TCGA` | 2.6e-15 |
