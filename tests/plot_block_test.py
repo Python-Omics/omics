@@ -280,3 +280,55 @@ def test_the_diablo_method_draws_the_same_as_the_function(model):
     for name, values in method.data["variates"].items():
         assert np.allclose(values, function.data["variates"][name])
 
+
+def test_the_circular_plot_draws_the_names_without_the_suffix(model):
+    """The variables of the circular plot are drawn without the block suffix."""
+    result = plot_circos(model, cutoff=0.3)
+    data = circos_data(model, cutoff=0.3)
+
+    drawn = {text.get_text() for text in result.ax.texts}
+    for name in data["blocks"]:
+        for label in data["labels"][name]:
+            assert label in drawn
+            assert f"{label}_{name}" not in drawn
+
+
+def test_the_circular_plot_accepts_the_names_of_the_variables(model):
+    """The names of the variables can be replaced, as the argument var.names of R."""
+    data = circos_data(model, cutoff=0.3)
+    renamed = {
+        name: [f"{value}-renamed" for value in model.loadings[name].index]
+        for name in data["blocks"]
+    }
+
+    result = circos_data(model, cutoff=0.3, var_names=renamed)
+
+    for name in data["blocks"]:
+        assert result["labels"][name] == [
+            f"{value}-renamed" for value in data["labels"][name]
+        ]
+
+
+def test_the_circular_plot_rejects_wrong_variable_names(model):
+    """The names of the variables must cover every variable of every block."""
+    with pytest.raises(ValueError) as error:
+        circos_data(model, cutoff=0.3, var_names={"gene": ["a"], "lipid": ["b"]})
+
+    assert str(error.value) == (
+        "var.names must be either a vector of length 2 or a list of 2 vector "
+        "components of length 40 and 20 respectively."
+    )
+
+
+def test_the_circular_plot_names_the_matrix_as_r_does(model):
+    """The names of the matrix of the circular plot are the ones of R."""
+    data = circos_data(model, cutoff=0.3)
+
+    assert list(data["M"].columns) == list(data["variables"])
+    # The name of the block is removed from the names of the variables, as the
+    # last step of circosPlot does.
+    assert data["sim_names"] == [
+        value.rsplit("_", 1)[0] for value in data["variables"]
+    ]
+
+

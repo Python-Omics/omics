@@ -16,6 +16,7 @@ R.  The radial layout is the one of ``pycirclize``, and not the one of R.
 from __future__ import annotations
 
 import logging
+import re
 import warnings
 from typing import Any
 
@@ -66,17 +67,87 @@ def _pairwise_correlation(data: np.ndarray, variates: np.ndarray) -> np.ndarray:
     return correlations
 
 
+def _sim_names(variables: list[str]) -> list[str]:
+    """Return the names of the similarity matrix, as mixOmics does.
+
+    ``circosPlot`` removes the name of the block from the names of the
+    variables of the matrix that it returns, and it keeps the names of the
+    blocks when two variables of two blocks have the same name.
+    """
+    names = [re.sub(r"_\w+$", "", value) for value in variables]
+    if len(set(names)) != len(names):
+        return list(variables)
+    return names
+
+
+def _var_names_message(counts: list[int]) -> str:
+    """Return the message of mixOmics for an invalid list of variable names.
+
+    The message is the one of ``stop.message`` of mixOmics: it gives the
+    number of blocks and the number of variables of every block.
+    """
+    if len(counts) == 1:
+        lengths = str(counts[0])
+    else:
+        lengths = (
+            ", ".join(str(value) for value in counts[:-1])
+            + " and "
+            + str(counts[-1])
+        )
+    return (
+        f"var.names must be either a vector of length {len(counts)} or a list of "
+        f"{len(counts)} vector components of length {lengths} respectively."
+    )
+
+
+def _resolve_var_names(model, blocks: list[str], var_names) -> dict:
+    """Return the names that are drawn for the variables of every block.
+
+    The names of the variables are the ones of the model, and the argument
+    ``var_names`` replaces them, as the argument ``var.names`` of
+    ``mixOmics::circosPlot`` does.  Every block needs a name for each of its
+    variables, and the message of mixOmics is raised when it does not.
+    """
+    counts = [int(block_loadings(model, name).shape[0]) for name in blocks]
+    if var_names is None:
+        return {name: list(feature_names(model, name)) for name in blocks}
+    if isinstance(var_names, dict):
+        given = [var_names.get(name) for name in blocks]
+    elif isinstance(var_names, (list, tuple)):
+        given = list(var_names)
+        if len(given) != len(blocks):
+            raise ValueError(_var_names_message(counts))
+    else:
+        raise ValueError(_var_names_message(counts))
+    if any(values is None for values in given):
+        raise ValueError(_var_names_message(counts))
+    resolved = {}
+    for name, values in zip(blocks, given):
+        values = [str(value) for value in values]
+        if len(values) != counts[blocks.index(name)]:
+            raise ValueError(_var_names_message(counts))
+        resolved[name] = values
+    return resolved
+
+
 def circos_data(
     model,
     comp: tuple[int, int] = (1, 2),
     cutoff: float = 0.5,
     blocks=None,
     show_intra_links: bool = False,
+    var_names=None,
 ) -> dict:
     """Return the data of the circular plot of a block model.
 
     The similarity matrix, the links above the cut-off and the expression
     profiles of the variables are the ones of ``mixOmics::circosPlot``.
+
+    The name of a variable is unique in the similarity matrix, because the
+    name of its block is appended to it, as ``circosPlot`` does.  The text
+    that is drawn is the name of the variable, without the suffix; the key
+    ``"labels"`` holds it, and the key ``"variables"`` holds the unique
+    identifiers.
 
     Parameters
     ----------
@@ -90,12 +161,23 @@ def circos_data(
         The blocks drawn; every block of the model is drawn by default.
     show_intra_links : bool, default=False
         Whether the links between the variables of one block are drawn.
+    var_names : dict or sequence, optional
+        The names that are drawn for the variables of every block, as the
+        argument ``var.names`` of ``circosPlot``.  Every block needs a name
+        for each of its variables, as in R.
 
     Returns
     -------
     dict
         The similarity matrix, the links, the expression profiles and the
         blocks of the variables.
+
+    Raises
+    ------
+    ValueError
+        If the model is not a block model, if the blocks are not known, or if
+        ``var_names`` does not give a name to every variable of every block,
+        with the message of mixOmics.
     """
     if not is_block_model(model):
         raise ValueError("the circular plot needs a block model")
@@ -120,6 +202,9 @@ def circos_data(
             "(2 in object$X + an outcome object$Y)"
         )
 
+    # The names that are drawn for the variables of every block.
+    labels = _resolve_var_names(model, blocks, var_names)
+
     # The names of the variables are made unique with the name of their
     # block, as mixOmics does.
     correlations = {}
@@ -135,9 +220,12 @@ def circos_data(
         correlations[name] = _pairwise_correlation(
             data[:, keep], variates[:, columns]
         )
-        labels = feature_names(model, name)
+        original = feature_names(model, name)
         names[name] = [
-            f"{value}_{name}" for value, selected in zip(labels, keep) if selected
+            f"{value}_{name}" for value, selected in zip(original, keep) if selected
+        ]
+        labels[name] = [
+            value for value, selected in zip(labels[name], keep) if selected
         ]
 
     # The similarity matrix of every pair of blocks, merged in one square
@@ -213,7 +301,9 @@ def circos_data(
         "links": links_frame,
         "blocks": blocks_order,
         "variables": variables,
+        "sim_names": _sim_names(variables),
         "block_of": block_of,
+        "labels": {name: labels[name] for name in blocks_order},
         "profiles": profiles,
         "cutoff": float(cutoff),
         "comp": comp,
@@ -263,7 +353,9 @@ def plot_circos(
     line : bool, default=False
         Whether the mean expression of the variables is drawn.
     var_names : dict, optional
-        The names of the variables of every block, as they are drawn.
+        The names that are drawn for the variables of every block, as the
+        argument ``var.names`` of ``circosPlot``.  Every block needs a name
+        for each of its variables, as in R.
     legend : bool, default=True
         Whether the legend is drawn.
     link_width : tuple of float, default=(0.1, 0.5)
@@ -290,7 +382,7 @@ def plot_circos(
         comp = (1, comp)
     data = circos_data(
         model, comp=comp, cutoff=cutoff, blocks=blocks,
-        show_intra_links=show_intra_links,
+        show_intra_links=show_intra_links, var_names=var_names,
     )
     if color_blocks is None:
         palette = brewer_paired(12)
@@ -303,8 +395,7 @@ def plot_circos(
         )
 
     sectors = {
-        name: len(data["profiles"][name]["names"]) if name in data["profiles"] else 0
-        for name in data["blocks"]
+        name: len(data["labels"][name]) for name in data["blocks"]
     }
     if sum(sectors.values()) == 0:
         raise ValueError(
@@ -317,11 +408,7 @@ def plot_circos(
         color = color_blocks[data["blocks"].index(sector.name)]
         track_block.axis(fc="none", ec="black", lw=0.5, alpha=0.5)
         sector.text(sector.name, r=105, size=14, weight="bold")
-        names = (
-            data["profiles"][sector.name]["names"]
-            if sector.name in data["profiles"]
-            else []
-        )
+        names = data["labels"][sector.name]
         for index in range(len(names)):
             alpha = 0.8 if index % 2 == 0 else 0.4
             sector.rect(
@@ -419,7 +506,9 @@ def plot_circos(
             "links": data["links"],
             "blocks": data["blocks"],
             "variables": data["variables"],
+            "sim_names": data["sim_names"],
             "block_of": data["block_of"],
+            "labels": data["labels"],
             "profiles": data["profiles"],
             "cutoff": float(cutoff),
             "comp": comp,
