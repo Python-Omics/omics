@@ -228,6 +228,50 @@ def test_the_circular_plot_matches_r(dataset):
 
 
 @pytest.mark.parametrize("dataset", DATASETS)
+def test_the_bands_of_the_circular_plot_match_r(dataset):
+    """The order of the variables and the expression that are drawn match R."""
+    fixture = _fixture(dataset)
+    model = _model(dataset, fixture)
+
+    data = circos_data(model, cutoff=CUTOFF)
+    reference = fixture["plots"]["circos"]
+
+    for block, expected in reference["order"].items():
+        assert list(data["order"][block]) == list(expected), f"{dataset} {block} order"
+    for block, profile in reference["band_means"].items():
+        for level, values in profile.items():
+            _check(
+                values,
+                data["band_profiles"][block][level],
+                f"{dataset} {block} {level}",
+            )
+    bands = {
+        band["block"]: band for band in data["layout"]["bands"]
+    }
+    for block, angles in reference["band_angles"].items():
+        drawn = [
+            band for band in data["layout"]["bands"] if band["block"] == block
+        ]
+        assert len(drawn) == len(angles["start"]), f"{dataset} {block} bands"
+        _check(
+            angles["start"],
+            [band["angle_start"] for band in drawn],
+            f"{dataset} {block} start",
+        )
+        _check(
+            angles["end"],
+            [band["angle_end"] for band in drawn],
+            f"{dataset} {block} end",
+        )
+        _check(
+            angles["mid"],
+            [band["angle_mid"] for band in drawn],
+            f"{dataset} {block} mid",
+        )
+    assert bands
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
 def test_the_clustered_image_map_matches_r(dataset):
     """The matrix and the orders of the clustered image map match R."""
     fixture = _fixture(dataset)

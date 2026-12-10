@@ -49,6 +49,7 @@ for _path in (ROOT, COMPARISON_DIR):
 from block_plots_vs_r_fixture_test import _column_key, _model  # noqa: E402
 
 GENERATOR = COMPARISON_DIR / "r_reference" / "generate_block_plot_fixtures.R"
+CIRCOS_FIGURES = COMPARISON_DIR / "r_reference" / "draw_block_circos.R"
 
 
 def _run_r(output_dir: Path) -> dict:
@@ -176,6 +177,39 @@ def compare(reference: dict) -> pd.DataFrame:
                 ),
             }
         )
+        for block, expected in plots["circos"]["order"].items():
+            same = list(data["order"][block]) == list(expected)
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"circos.order[{block}]",
+                    "max_abs_diff": 0.0 if same else 1.0,
+                }
+            )
+        for block, profile in plots["circos"]["band_means"].items():
+            for level, values in profile.items():
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "output": f"circos.band_means[{block}][{level}]",
+                        "max_abs_diff": _difference(
+                            values, data["band_profiles"][block][level]
+                        ),
+                    }
+                )
+        for block, angles in plots["circos"]["band_angles"].items():
+            drawn = [
+                band for band in data["layout"]["bands"] if band["block"] == block
+            ]
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "output": f"circos.band_angles[{block}]",
+                    "max_abs_diff": _difference(
+                        angles["mid"], [band["angle_mid"] for band in drawn]
+                    ),
+                }
+            )
 
         data = cim_data(model)
         rows.append(
@@ -262,6 +296,52 @@ def draw_figures(reference: dict, out_dir: Path) -> list[Path]:
     return paths
 
 
+def _side_by_side(r_path: Path, python_path: Path, out_path: Path) -> Path:
+    """Put the figure of R and the figure of Python side by side."""
+    import matplotlib.image as mpimg
+
+    r_image = mpimg.imread(r_path)
+    python_image = mpimg.imread(python_path)
+    figure, axes = plt.subplots(1, 2, figsize=(14, 7))
+    for axis, image, label in zip(
+        axes, (r_image, python_image), ("mixOmics::circosPlot", "pythomics::plot_circos")
+    ):
+        axis.imshow(image)
+        axis.set_title(label)
+        axis.axis("off")
+    figure.tight_layout()
+    figure.savefig(out_path, dpi=120)
+    plt.close(figure)
+    return out_path
+
+
+def draw_circos_figures(reference: dict, out_dir: Path) -> list[Path]:
+    """Draw the circular plot of mixOmics and of pythomics, side by side."""
+    from pythomics.visualizations.circos import plot_circos
+
+    r_dir = out_dir / "r"
+    r_dir.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
+        ["Rscript", "--vanilla", str(CIRCOS_FIGURES), str(r_dir)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr)
+    paths = []
+    for dataset in DATASETS:
+        fixture = reference[dataset]
+        model = _model(dataset, fixture)
+        result = plot_circos(model, cutoff=CUTOFF, line=True)
+        python_path = out_dir / f"python_{dataset}_circos_line_true.png"
+        result.fig.savefig(python_path, dpi=110, bbox_inches="tight")
+        plt.close(result.fig)
+        r_path = r_dir / f"r_{FIXTURES[dataset]}_circos_line_true.png"
+        paths.append(_side_by_side(r_path, python_path, out_dir / f"{dataset}_circos.png"))
+    return paths
+
+
 def save_results(metrics: pd.DataFrame, out_dir: Path, make_plots: bool = True) -> list[Path]:
     """Store the comparison metrics and their diagnostics."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -293,8 +373,14 @@ def run_comparison(out_dir: Path, make_plots: bool = True) -> dict:
         reference = _run_r(Path(temporary))
         metrics = compare(reference)
         figures = draw_figures(reference, out_dir) if make_plots else []
+        circos = draw_circos_figures(reference, out_dir) if make_plots else []
     paths = save_results(metrics, out_dir, make_plots)
-    return {"metrics": metrics, "plot_paths": paths, "figures": figures}
+    return {
+        "metrics": metrics,
+        "plot_paths": paths,
+        "figures": figures,
+        "circos_figures": circos,
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:

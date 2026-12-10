@@ -37,6 +37,9 @@
 suppressPackageStartupMessages(library(mixOmics))
 suppressPackageStartupMessages(library(jsonlite))
 suppressPackageStartupMessages(library(RColorBrewer))
+suppressPackageStartupMessages(library(reshape2))
+suppressPackageStartupMessages(library(tidyr))
+suppressPackageStartupMessages(library(dplyr))
 
 args <- commandArgs(trailingOnly = TRUE)
 output_dir <- if (length(args) >= 1) {
@@ -207,6 +210,78 @@ capture_plots <- function(object, X, Y, comp = c(1, 2), ncomp = 1) {
     )
   }
 
+  ##-- circosPlot: the order of the variables of the bands and the
+  ## expression that is drawn.  The pipeline is the one of circosPlot: the
+  ## scaled data of the model is gathered, the mean and the deviation of
+  ## every variable are computed in every class, the pairs are sorted by
+  ## their mean and the bands of the blocks are built with genChr.
+  circos_object <- object
+  if (inherits(circos_object, c("block.plsda", "block.splsda"))) {
+    circos_object$variates[circos_object$indY] <- NULL
+    circos_object$loadings[circos_object$indY] <- NULL
+  }
+  circos_object$X <- mapply(
+    circos_object$X, names(circos_object$X), FUN = function(mat, blockname) {
+      colnames(mat) <- sprintf("%s_%s", colnames(mat), blockname)
+      mat
+    }, SIMPLIFY = FALSE
+  )
+  circos_object$loadings <- mapply(
+    circos_object$loadings, names(circos_object$loadings), FUN = function(mat, blockname) {
+      rownames(mat) <- sprintf("%s_%s", rownames(mat), blockname)
+      mat
+    }, SIMPLIFY = FALSE
+  )
+  keep_circos <- lapply(circos_object$loadings, function(i) {
+    apply(abs(i)[, comp, drop = FALSE], 1, sum) > 0
+  })
+  Xdat <- as.data.frame(do.call(cbind, circos_object$X)[, sim_names])
+  AvgFeatExp0 <- suppressMessages(mutate(.data = Xdat, Y = Y))
+  AvgFeatExp0 <- suppressMessages(gather(data = AvgFeatExp0, Features, Exp, -Y))
+  AvgFeatExp0 <- suppressMessages(group_by(.data = AvgFeatExp0, Y, Features))
+  AvgFeatExp0 <- suppressMessages(summarise(
+    .data = AvgFeatExp0,
+    Mean = mean(Exp, na.rm = TRUE),
+    SD = sd(Exp, na.rm = TRUE)
+  ))
+  AvgFeatExp0$Dataset <- factor(
+    rep(names(circos_object$X), unlist(lapply(keep_circos, sum))),
+    levels = names(circos_object$X)
+  )[match(AvgFeatExp0$Features, colnames(Xdat))]
+  featExp <- group_by(.data = AvgFeatExp0, Dataset, Y)
+  featExp <- suppressMessages(arrange(.data = featExp, Mean))
+  chr <- mixOmics:::genChr(
+    featExp, color.blocks = brewer.pal(n = 12, name = "Paired")
+  )
+  Xblocks <- unique(paste0("chr", names(circos_object$X)))
+  chr$block <- factor(chr$chrom, levels = Xblocks, ordered = TRUE)
+  chr <- chr[order(chr$block), ]
+  chr$block <- NULL
+  layout <- mixOmics:::.circos_layout(
+    chr, blocks = unique(chr$chrom), centre = 400
+  )
+  expr <- dcast(as.data.frame(featExp), formula = Features ~ Y, value.var = "Mean")
+  levels_y <- setdiff(colnames(expr), "Features")
+  circos_order <- list()
+  circos_means <- list()
+  circos_angles <- list()
+  for (name in names(circos_object$X)) {
+    rows <- which(layout$bands$chrom == paste0("chr", name))
+    circos_order[[name]] <- as.character(layout$bands$name[rows])
+    means <- as.matrix(expr[
+      match(layout$bands$name[rows], expr$Features), levels_y, drop = FALSE
+    ])
+    circos_means[[name]] <- lapply(seq_along(levels_y), function(j) {
+      as.numeric(means[, j])
+    })
+    names(circos_means[[name]]) <- levels_y
+    circos_angles[[name]] <- list(
+      start = as.numeric(layout$bands$angle.start[rows]),
+      end = as.numeric(layout$bands$angle.end[rows]),
+      mid = as.numeric(layout$bands$angle.mid[rows])
+    )
+  }
+
   ##-- cimDiablo: the matrix of the map and its orders.
   keepA <- lapply(object$loadings, function(i) apply(abs(i)[, comp, drop = FALSE], 1, sum) > 0)
   XDatList <- mapply(function(x, y) x[, y], x = X, y = keepA[-length(keepA)], SIMPLIFY = FALSE)
@@ -257,7 +332,10 @@ capture_plots <- function(object, X, Y, comp = c(1, 2), ncomp = 1) {
       matrix = matrix_to_json(sim_mat),
       names = sim_names,
       links = circos_links,
-      profiles = profiles
+      profiles = profiles,
+      order = circos_order,
+      band_means = circos_means,
+      band_angles = circos_angles
     ),
     cim = list(
       mat = matrix_to_json(cim_result$mat),

@@ -140,6 +140,24 @@ def test_the_plots_of_the_blocks_match_live_r(dataset, live_fixtures):
     data = circos_data(model, cutoff=CUTOFF)
     _check(plots["circos"]["matrix"], data["M"].to_numpy(), f"{dataset} matrix")
     assert list(plots["circos"]["links"]["feat1"]) == list(data["links"]["feat1"])
+    for block, expected in plots["circos"]["order"].items():
+        assert list(data["order"][block]) == list(expected), f"{dataset} {block}"
+    for block, profile in plots["circos"]["band_means"].items():
+        for level, values in profile.items():
+            _check(
+                values,
+                data["band_profiles"][block][level],
+                f"{dataset} {block} {level}",
+            )
+    for block, angles in plots["circos"]["band_angles"].items():
+        drawn = [
+            band for band in data["layout"]["bands"] if band["block"] == block
+        ]
+        _check(
+            angles["mid"],
+            [band["angle_mid"] for band in drawn],
+            f"{dataset} {block} angles",
+        )
 
     data = cim_data(model)
     _check(plots["cim"]["mat"], data["mat"].to_numpy(), f"{dataset} matrix")
