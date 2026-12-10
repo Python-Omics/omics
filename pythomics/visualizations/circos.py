@@ -42,6 +42,27 @@ logger = logging.getLogger(__name__)
 #: The colours of the links: the positive and the negative correlations.
 LINK_COLORS = ("#CE671C", "#343434")
 
+#: The base font size of mixOmics, in points, on its 800 pixels wide device.
+TEXT_FONT_BASE = 12.0
+
+#: The base font size of the names of the variables, in points.  The default
+#: of mixOmics, 0.25, gives 3 points with the base of 12 points, which is not
+#: readable; the base of 48 points gives the names of the variables the size
+#: of the names of the blocks.
+VARIABLE_FONT_BASE = 48.0
+
+
+def _font_size(
+    size: float, figsize: tuple[float, float], base: float = TEXT_FONT_BASE
+) -> float:
+    """Return the size of a text in points, from the ``cex`` of mixOmics.
+
+    mixOmics draws its labels with ``cex``, a multiplier of the 12 points
+    base font of its 800 pixels wide device.  The size is scaled with the
+    size of the figure, so that the labels keep their relative size.
+    """
+    return float(size) * float(base) * (float(figsize[0]) / 8.0)
+
 
 def _pairwise_correlation(data: np.ndarray, variates: np.ndarray) -> np.ndarray:
     """Return the correlations of the variables with the components.
@@ -128,6 +149,72 @@ def _resolve_var_names(model, blocks: list[str], var_names) -> dict:
             raise ValueError(_var_names_message(counts))
         resolved[name] = values
     return resolved
+
+
+def _expression_order(
+    profiles: dict, levels: list[str], blocks: list[str]
+) -> dict:
+    """Return the order of the variables of every block, as mixOmics does.
+
+    ``circosPlot`` sorts every pair of a class and of a variable by the mean
+    of the expression of the variable in the class, and it keeps, for every
+    block, the order of the first appearance of its variables in that
+    sorted table.  The sort is stable: two pairs with the same mean keep the
+    order of the table of mixOmics, which is the order of the levels of the
+    classes and then the order of the names of the variables.
+    """
+    order = {name: [] for name in blocks}
+    rows = []
+    for index, level in enumerate(levels):
+        for name in blocks:
+            names = profiles[name]["names"]
+            means = profiles[name]["mean"][level]
+            for variable, mean in sorted(zip(names, means)):
+                rows.append((float(mean), index, variable, name))
+    rows.sort(key=lambda row: row[0])
+    seen = {name: set() for name in blocks}
+    for _, _, variable, name in rows:
+        if variable in seen[name]:
+            continue
+        seen[name].add(variable)
+        order[name].append(variable)
+    return order
+
+
+def _band_layout(blocks: list[str], order: dict, gap: float = 2.0) -> dict:
+    """Return the angles of the bands of every block, as mixOmics does.
+
+    The blocks are placed clockwise from the top of the circle, in the order
+    of the blocks of the model, and they are separated by a gap of ``gap``
+    degrees.  The rest of the circle is shared equally between the variables
+    of all the blocks.
+    """
+    sizes = [len(order[name]) for name in blocks]
+    total = sum(sizes)
+    per_unit = (360.0 - gap * len(blocks)) / total if total else 0.0
+    blocks_out = []
+    bands = []
+    position = 0
+    for index, name in enumerate(blocks):
+        start = 270.0 + per_unit * position + gap * index
+        blocks_out.append(
+            {"name": name, "start": start, "end": start + per_unit * sizes[index]}
+        )
+        for offset, variable in enumerate(order[name]):
+            band_start = start + per_unit * offset
+            band_end = start + per_unit * (offset + 1)
+            bands.append(
+                {
+                    "block": name,
+                    "name": variable,
+                    "index": offset,
+                    "angle_start": band_start,
+                    "angle_end": band_end,
+                    "angle_mid": (band_start + band_end) / 2.0,
+                }
+            )
+        position += sizes[index]
+    return {"blocks": blocks_out, "bands": bands, "gap": float(gap)}
 
 
 def circos_data(
@@ -273,28 +360,69 @@ def circos_data(
     )
 
     # The mean and the deviation of the expression of every variable in every
-    # class.
+    # class.  ``circosPlot`` draws the scaled data of the model, because the
+    # blocks of a fitted model are scaled.
     indicator = ind_matrix(model)
     levels = class_labels(model)
+    scaled = getattr(model, "scaled", {}) or {}
     profiles = {}
+    drawn = {}
     if indicator is not None:
         for name in blocks_order:
-            data = block_data(model, name)
             loadings = np.asarray(block_loadings(model, name), dtype=float)
             columns = [comp[0] - 1, comp[1] - 1]
             keep = np.abs(loadings[:, columns]).sum(axis=1) > 0
-            selected = data[:, keep]
             means = {}
             deviations = {}
             for index, level in enumerate(levels):
                 mask = indicator[:, index] == 1
-                means[level] = np.mean(selected[mask], axis=0)
-                deviations[level] = np.std(selected[mask], axis=0, ddof=1)
+                values = block_data(model, name)[:, keep]
+                means[level] = np.nanmean(values[mask], axis=0)
+                deviations[level] = np.nanstd(values[mask], axis=0, ddof=1)
             profiles[name] = {
                 "names": names[name],
                 "mean": means,
                 "sd": deviations,
             }
+            values = scaled.get(name)
+            if values is None:
+                values = block_data(model, name)[:, keep]
+            else:
+                values = np.asarray(values, dtype=float)[:, keep]
+            drawn[name] = {
+                "names": names[name],
+                "mean": {
+                    level: np.nanmean(values[indicator[:, index] == 1], axis=0)
+                    for index, level in enumerate(levels)
+                },
+            }
+
+    # The order of the variables of every block, and the means of the classes
+    # in that order, as the bands of mixOmics do.
+    order = {name: list(names[name]) for name in blocks_order}
+    band_profiles = {}
+    if drawn:
+        order = _expression_order(drawn, levels, blocks_order)
+        for name in blocks_order:
+            positions = {
+                variable: index for index, variable in enumerate(drawn[name]["names"])
+            }
+            band_profiles[name] = {
+                level: [
+                    float(drawn[name]["mean"][level][positions[variable]])
+                    for variable in order[name]
+                ]
+                for level in levels
+            }
+    layout = _band_layout(blocks_order, order)
+    positions = {
+        name: {variable: index for index, variable in enumerate(names[name])}
+        for name in blocks_order
+    }
+    band_labels = {
+        name: [labels[name][positions[name][variable]] for variable in order[name]]
+        for name in blocks_order
+    }
 
     return {
         "M": frame,
@@ -305,6 +433,10 @@ def circos_data(
         "block_of": block_of,
         "labels": {name: labels[name] for name in blocks_order},
         "profiles": profiles,
+        "order": order,
+        "band_labels": band_labels,
+        "band_profiles": band_profiles,
+        "layout": layout,
         "cutoff": float(cutoff),
         "comp": comp,
         "levels": levels,
@@ -317,11 +449,19 @@ def plot_circos(
     comp: tuple[int, int] = (1, 2),
     blocks=None,
     color_blocks=None,
+    color_y=None,
     color_cor=LINK_COLORS,
     show_intra_links: bool = False,
     line: bool = False,
     var_names=None,
     legend: bool = True,
+    legend_title: str = "Expression",
+    ncol_legend: int = 1,
+    size_legend: float = 0.8,
+    size_variables: float = 0.25,
+    size_labels: float = 1.0,
+    var_adj: float = -0.33,
+    block_labels_adj: float = 0.0,
     link_width: tuple[float, float] = (0.1, 0.5),
     segment_width: float = 1.5,
     title: str | None = None,
@@ -346,6 +486,9 @@ def plot_circos(
         The blocks drawn; every block of the model is drawn by default.
     color_blocks : sequence of str, optional
         The colours of the blocks.
+    color_y : sequence of str, optional
+        The colours of the classes; one colour per class, as the argument
+        ``color.Y`` of ``circosPlot``.
     color_cor : sequence of str, default=("#CE671C", "#343434")
         The colours of the positive and of the negative correlations.
     show_intra_links : bool, default=False
@@ -358,6 +501,21 @@ def plot_circos(
         for each of its variables, as in R.
     legend : bool, default=True
         Whether the legend is drawn.
+    legend_title : str, default="Expression"
+        The title of the legend of the classes.
+    ncol_legend : int, default=1
+        The number of columns of the legend of the classes.
+    size_legend : float, default=0.8
+        The size of the legend.
+    size_variables : float, default=0.25
+        The size of the names of the variables.
+    size_labels : float, default=1.0
+        The size of the names of the blocks.
+    var_adj : float, default=-0.33
+        The radial adjustment of the names of the variables, in units of the
+        width of the band of the block.
+    block_labels_adj : float, default=0.0
+        The radial adjustment of the names of the blocks.
     link_width : tuple of float, default=(0.1, 0.5)
         The range of the widths of the links.
     segment_width : float, default=1.5
@@ -393,9 +551,14 @@ def plot_circos(
         raise ValueError(
             f"'color_blocks' must be of length {len(data['blocks'])}"
         )
+    levels = data["levels"]
+    if color_y is None:
+        color_y = mixo_colors(len(levels))
+    elif len(color_y) != len(levels):
+        raise ValueError(f"'color_y' must be of length {len(levels)}")
 
     sectors = {
-        name: len(data["labels"][name]) for name in data["blocks"]
+        name: len(data["order"][name]) for name in data["blocks"]
     }
     if sum(sectors.values()) == 0:
         raise ValueError(
@@ -403,12 +566,19 @@ def plot_circos(
         )
     circos = pycirclize.Circos(sectors, space=5)
 
+    variable_size = _font_size(size_variables, figsize, VARIABLE_FONT_BASE)
+    label_size = _font_size(size_labels, figsize)
     for sector in circos.sectors:
         track_block = sector.add_track((70, 75))
         color = color_blocks[data["blocks"].index(sector.name)]
         track_block.axis(fc="none", ec="black", lw=0.5, alpha=0.5)
-        sector.text(sector.name, r=105, size=14, weight="bold")
-        names = data["labels"][sector.name]
+        sector.text(
+            sector.name,
+            r=105 + block_labels_adj * 25,
+            size=label_size,
+            weight="bold",
+        )
+        names = data["band_labels"][sector.name]
         for index in range(len(names)):
             alpha = 0.8 if index % 2 == 0 else 0.4
             sector.rect(
@@ -416,29 +586,33 @@ def plot_circos(
             )
         for index, name in enumerate(names):
             sector.text(
-                name, r=73, x=index + 0.5, orientation="vertical", size=6, color="black"
+                name,
+                r=72.5 + var_adj * 5,
+                x=index + 0.5,
+                orientation="vertical",
+                size=variable_size,
+                color="black",
             )
-        if line and sector.name in data["profiles"]:
+        if line and sector.name in data["band_profiles"]:
             track_expression = sector.add_track((80, 100))
             positions = np.arange(len(names)) + 0.5
-            profile = data["profiles"][sector.name]
-            values = np.vstack([profile["mean"][level] for level in data["levels"]])
+            profile = data["band_profiles"][sector.name]
+            values = np.vstack([profile[level] for level in levels])
             minimum = float(values.min())
             maximum = float(values.max())
-            for index, level in enumerate(data["levels"]):
+            for index, level in enumerate(levels):
                 track_expression.line(
                     positions,
-                    profile["mean"][level],
-                    color=mixo_colors(len(data["levels"]))[index],
+                    profile[level],
+                    color=color_y[index],
                     lw=1.2,
                     vmin=minimum,
                     vmax=maximum,
                 )
 
     positions_of = {}
-    for name in data["blocks"]:
-        for index, variable in enumerate(data["profiles"][name]["names"]):
-            positions_of[variable] = (name, index)
+    for band in data["layout"]["bands"]:
+        positions_of[band["name"]] = (band["block"], band["index"])
     for link in data["links"].itertuples(index=False):
         if not show_intra_links and link.chr1 == link.chr2:
             continue
@@ -493,8 +667,27 @@ def plot_circos(
             title="Correlations",
             bbox_to_anchor=(-0.1, -0.1),
             frameon=False,
+            fontsize=_font_size(size_legend, figsize),
         )
         axis.add_artist(legend_cor)
+        if line:
+            handles = [
+                mlines.Line2D(
+                    [], [], color=color_y[index], marker="o", linestyle="none"
+                )
+                for index in range(len(levels))
+            ]
+            legend_expression = axis.legend(
+                handles=handles,
+                labels=list(levels),
+                loc="lower right",
+                title=legend_title,
+                bbox_to_anchor=(1.1, -0.1),
+                frameon=False,
+                ncol=int(ncol_legend),
+                fontsize=_font_size(size_legend, figsize),
+            )
+            axis.add_artist(legend_expression)
     if title is not None:
         axis.set_title(title, pad=30)
 
@@ -510,8 +703,13 @@ def plot_circos(
             "block_of": data["block_of"],
             "labels": data["labels"],
             "profiles": data["profiles"],
+            "order": data["order"],
+            "band_labels": data["band_labels"],
+            "band_profiles": data["band_profiles"],
+            "layout": data["layout"],
             "cutoff": float(cutoff),
             "comp": comp,
             "colors": list(color_blocks),
+            "colors_y": list(color_y),
         },
     )

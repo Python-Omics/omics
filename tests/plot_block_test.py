@@ -332,3 +332,24 @@ def test_the_circular_plot_names_the_matrix_as_r_does(model):
     ]
 
 
+def test_the_circular_plot_orders_the_variables_by_their_mean(model):
+    """The variables of every block are ordered by their mean expression."""
+    data = circos_data(model, cutoff=0.3)
+
+    for name in data["blocks"]:
+        profile = data["band_profiles"][name]
+        means = [
+            min(profile[level][index] for level in data["levels"])
+            for index in range(len(data["order"][name]))
+        ]
+        assert means == sorted(means)
+
+
+def test_the_circular_plot_rejects_wrong_class_colors(model):
+    """The colours of the classes must be as many as the classes."""
+    with pytest.raises(ValueError) as error:
+        plot_circos(model, cutoff=0.3, color_y=["red"])
+
+    assert str(error.value) == "'color_y' must be of length 5"
+
+
