@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -11,7 +11,7 @@
 #' The script draws the sample plot with its confidence ellipses, the
 #' correlation circle and the loading plot of a discriminant model, and saves
 #' them as PNG files, so that the notebook can show them next to the figures
-#' of `pythomics`.
+#' of `py-omics`.
 #'
 #' Usage:
 #'   Rscript tests/comparison/r_reference/render_plot_figures.R [output_dir]

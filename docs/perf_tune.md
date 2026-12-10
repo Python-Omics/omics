@@ -3,7 +3,7 @@
 Cross-validation utilities for the PLS family: performance assessment
 (`perf`) and model selection (`tune`).
 
-| R (mixOmics) | Python (`pythomics`) |
+| R (mixOmics) | Python (`py-omics`) |
 | --- | --- |
 | `perf(object, validation=, folds=, nrepeat=)` | `perf_pls(result, ...)`, `perf_plsda(result, ...)` |
 | `perf(object, ...)` (method of the model) | `PLSResult.perf(...)` |

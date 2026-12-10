@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Plots of the block models: R (mixOmics) vs Python (pythomics)."""
+"""Plots of the block models: R (mixOmics) vs Python (py-omics)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ CUTOFF = 0.3
 
 
 def _find_project_root() -> Path:
-    """Find the repository root containing the ``pythomics`` package."""
+    """Find the repository root containing the ``py-omics`` package."""
     here = Path(__file__).resolve().parent
     for candidate in [here, *here.parents, Path.cwd().resolve(), *Path.cwd().resolve().parents]:
         if (candidate / "pythomics").is_dir():
@@ -304,7 +304,7 @@ def _side_by_side(r_path: Path, python_path: Path, out_path: Path) -> Path:
     python_image = mpimg.imread(python_path)
     figure, axes = plt.subplots(1, 2, figsize=(14, 7))
     for axis, image, label in zip(
-        axes, (r_image, python_image), ("mixOmics::circosPlot", "pythomics::plot_circos")
+        axes, (r_image, python_image), ("mixOmics::circosPlot", "py-omics::plot_circos")
     ):
         axis.imshow(image)
         axis.set_title(label)
@@ -316,7 +316,7 @@ def _side_by_side(r_path: Path, python_path: Path, out_path: Path) -> Path:
 
 
 def draw_circos_figures(reference: dict, out_dir: Path) -> list[Path]:
-    """Draw the circular plot of mixOmics and of pythomics, side by side."""
+    """Draw the circular plot of mixOmics and of py-omics, side by side."""
     from pythomics.visualizations.circos import plot_circos
 
     r_dir = out_dir / "r"

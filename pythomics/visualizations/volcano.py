@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -151,7 +151,7 @@ def plot_volcano(
         )
 
     ax.set_title(title, fontsize=16, weight='bold', pad=20, loc='left')
-    ax.text(0, 1.02, 'pythomics', transform=ax.transAxes, fontsize=12, style='italic', color='grey')
+    ax.text(0, 1.02, 'py-omics', transform=ax.transAxes, fontsize=12, style='italic', color='grey')
     
     ax.set_xlabel(r'$\mathregular{Log_2}$ fold change', fontsize=14)
     ax.set_ylabel(r'$\mathregular{-Log_{10}\ P}$', fontsize=14)

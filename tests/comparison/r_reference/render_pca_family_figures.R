@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -12,7 +12,7 @@
 #' The script draws the sample plot, the correlation circle and the loading
 #' plot of the sparse, the independent and the sparse independent models, and
 #' saves them as PNG files, so that the notebook can show them next to the
-#' figures of `pythomics`.
+#' figures of `py-omics`.
 #'
 #' Usage:
 #'   Rscript tests/comparison/r_reference/render_pca_family_figures.R [output_dir]

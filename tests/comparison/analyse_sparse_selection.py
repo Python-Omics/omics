@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -9,7 +9,7 @@
 
 """Analyse the variables that the sparse models select in every fold.
 
-The script fits the sparse models of ``pythomics`` on the training rows of
+The script fits the sparse models of ``py-omics`` on the training rows of
 the folds that mixOmics used, compares the selected variables with the ones
 that mixOmics selected and reports the magnitude of the loadings of the
 variables that are at the boundary of the selection.
@@ -97,7 +97,7 @@ def main() -> int:
             only_python = [name for name in actual if name not in expected]
             print(f"{key} repetition {entry['repetition']} fold {entry['fold']}")
             print(f"  only in mixOmics: {only_r}")
-            print(f"  only in pythomics: {only_python}")
+            print(f"  only in py-omics: {only_python}")
             for name in only_r + only_python:
                 position = int(np.flatnonzero(columns == name)[0])
                 print(

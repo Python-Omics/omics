@@ -1,6 +1,6 @@
-# Pythomics
+# py-omics
 
-Pythomics is a Python port of [mixOmics](https://mixomics.org/) (R/Bioconductor) for
+py-omics is a Python port of [mixOmics](https://mixomics.org/) (R/Bioconductor) for
 multivariate methods in multi-omics integration.
 
 It brings the PLS family, RCC, the PCA family, the block (DIABLO) models, MINT,
@@ -474,8 +474,8 @@ request; see [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
 
 ## License
 
-pythomics is distributed under **AGPL-3.0-only**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+py-omics is distributed under **AGPL-3.0-only**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-pythomics is a Python translation/derivative work of [mixOmics](https://github.com/mixOmics-org/mixOmics) (AGPL-3.0-only).
+py-omics is a Python translation/derivative work of [mixOmics](https://github.com/mixOmics-org/mixOmics) (AGPL-3.0-only).
 
-AGPL §13 note: if you modify pythomics and offer it to users interacting with it remotely through a computer network, you must offer those users access to the Corresponding Source of your modified version.
+AGPL §13 note: if you modify py-omics and offer it to users interacting with it remotely through a computer network, you must offer those users access to the Corresponding Source of your modified version.

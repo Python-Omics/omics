@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Performance and tuning comparison: R (mixOmics) vs Python (pythomics).
+"""Performance and tuning comparison: R (mixOmics) vs Python (py-omics).
 
 The script runs the reference script of mixOmics, which calls the real
 functions of the package and records the cross-validation folds that they
@@ -32,7 +32,7 @@ import pandas as pd
 
 
 def _find_project_root() -> Path:
-    """Find the repository root containing the ``pythomics`` package."""
+    """Find the repository root containing the ``py-omics`` package."""
     here = Path(__file__).resolve().parent
     for candidate in [
         here,

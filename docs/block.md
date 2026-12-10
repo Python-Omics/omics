@@ -1,7 +1,7 @@
 # `pythomics.models` native block models
 
 The block models of mixOmics relate several blocks of variables measured on
-the same samples. `pythomics` implements them natively, on the block engine
+the same samples. `py-omics` implements them natively, on the block engine
 that the MINT models share, so that no R installation is needed:
 
 | R (mixOmics) | Python (`pythomics.models`) |
@@ -615,7 +615,7 @@ trace(
 
 The folds are given explicitly to `perf.diablo()`, which accepts a list of
 folds, and they are stored with 0-based indices, the convention of
-`pythomics`. The `initialisation` argument of `perf_block` and of
+`py-omics`. The `initialisation` argument of `perf_block` and of
 `tune_block_plsda` receives the captured initialisations: one entry per
 component, fold and repetition.
 
@@ -639,7 +639,7 @@ trace(
 )
 ```
 
-The explicit folds of `pythomics` hold one partition per repetition, so the
+The explicit folds of `py-omics` hold one partition per repetition, so the
 repetition of the cross-validation is compared with mixOmics exactly: the
 `folds_list` argument receives the folds of every repetition and the number of
 repetitions is the number of partitions that it holds. The initialisations are
@@ -651,7 +651,7 @@ folds of every repetition and the components of every fold.
 `tune.block.plsda()` draws the folds of every repetition again for every
 component that it tunes, and it does not accept explicit folds. The folds are
 captured with the same trace of `stratified.subsampling`, and the explicit
-folds of `pythomics` hold one partition per component and repetition:
+folds of `py-omics` hold one partition per component and repetition:
 
 ```python
 tune_block_plsda(

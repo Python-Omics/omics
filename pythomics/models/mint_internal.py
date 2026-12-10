@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -164,7 +164,7 @@ def internal_mint_block(A, indY=None, design=None, ncomp=None, scheme="horst", s
         - any other value: sparse_rgcca_iteration is used (the ridge
           flavour of RGCCA; the study only affects the initial
           centring, not the iteration itself).
-    normalize_svd_sign: bool; True (default) applies pythomics' deterministic
+    normalize_svd_sign: bool; True (default) applies py-omics' deterministic
         SVD sign convention. Set to False to match mixOmics/R's LAPACK signs.
 
     Returns: InternalMintBlockResult

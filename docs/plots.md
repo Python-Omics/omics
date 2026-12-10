@@ -4,7 +4,7 @@ The `pythomics.visualizations` package implements the sample, variable and
 loading plots of [mixOmics](https://mixomics.org/) with a single API that
 works for every model of the library:
 
-| R (mixOmics) | Python (`pythomics`) |
+| R (mixOmics) | Python (`py-omics`) |
 | --- | --- |
 | `plotIndiv(object, ...)` | `plot_indiv(model, ...)` |
 | `plotVar(object, ...)` | `plot_var(model, ...)` |

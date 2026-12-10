@@ -35,7 +35,7 @@ MINT corrige los efectos de estudio/batch de dos formas complementarias:
 
 ## Instalación e importación
 
-MINT forma parte de `pythomics`. Solo requiere `numpy` y `pandas`; `mudata` es
+MINT forma parte de `py-omics`. Solo requiere `numpy` y `pandas`; `mudata` es
 opcional y únicamente se necesita para `MINT.from_mudata`.
 
 ```python

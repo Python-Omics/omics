@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -81,7 +81,7 @@ pytestmark = pytest.mark.skipif(
     not _HAS_MIXOMICS, reason="El paquete de R 'mixOmics' no está instalado"
 )
 
-logging.getLogger("pythomics").setLevel(logging.WARNING)
+logging.getLogger("py-omics").setLevel(logging.WARNING)
 
 N_SAMPLES = 40
 LATENT_DIM = 5

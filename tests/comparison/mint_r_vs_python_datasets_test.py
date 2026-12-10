@@ -1,13 +1,13 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """
-Numerical parity tests: mixOmics MINT (R) vs pythomics MINT (Python).
+Numerical parity tests: mixOmics MINT (R) vs py-omics MINT (Python).
 
 For the available dataset we compare, with a maximum absolute difference < 1e-6:
 

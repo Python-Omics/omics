@@ -1,12 +1,12 @@
 [project]
-name = "pythomics"
+name = "py-omics"
 version = "0.1.0a1"
 description = "Port of mixOmics (R/Bioconductor) to Python — multivariate methods for multi-omics integration"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [
-    { name = "Pythomics Group 02 - UdeC" },
+    { name = "py-omics Group 02 - UdeC" },
 ]
 requires-python = ">=3.13"
 
@@ -20,12 +20,12 @@ dependencies = [
     "joblib>=1.4",
 ]
 
-# Dependencias opcionales (no se instalan con `pip install pythomics`)
-# Se activan con: pip install pythomics[r]   → requiere R instalado
-#                 pip install pythomics[llm]  → para integración con LLM
-#                 pip install pythomics[viz]  → para visualizaciones
-#                 pip install pythomics[annot] → para anotación biológica
-#                 pip install pythomics[all]  → todo
+# Dependencias opcionales (no se instalan con `pip install py-omics`)
+# Se activan con: pip install py-omics[r]   → requiere R instalado
+#                 pip install py-omics[llm]  → para integración con LLM
+#                 pip install py-omics[viz]  → para visualizaciones
+#                 pip install py-omics[annot] → para anotación biológica
+#                 pip install py-omics[all]  → todo
 [project.optional-dependencies]
 r = [
     "rpy2>=3.5",
@@ -51,7 +51,7 @@ omics = [
     "pydeseq2>=0.4",
 ]
 all = [
-    "pythomics[r,llm,viz,annot,omics]",
+    "py-omics[r,llm,viz,annot,omics]",
 ]
 dev = [
     "pytest>=8.0",

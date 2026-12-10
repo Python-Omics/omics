@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -469,7 +469,7 @@ def initialisation_by_svd(R, indY=None, init="svd.single", normalize_sign=True):
     R: list of np.ndarray; residual matrices for each block
     indY: int or None; index of Y block (0-based)
     init: {"svd", "svd.single"}; initialization mode
-    normalize_sign: bool; if True, use pythomics' deterministic sign
+    normalize_sign: bool; if True, use py-omics' deterministic sign
         convention (first non-zero element positive). Set to False to keep
         NumPy's LAPACK sign, which matches mixOmics' R output.
 

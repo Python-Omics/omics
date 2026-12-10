@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -40,7 +40,7 @@ class DIABLOWrapper(BaseEstimator, TransformerMixin):
     """Fitted DIABLO model of mixOmics, computed through rpy2.
 
     .. deprecated::
-        The native block models of ``pythomics`` replace this wrapper:
+        The native block models of ``py-omics`` replace this wrapper:
         :func:`pythomics.models.block.block_splsda` fits the same model
         without R.  This class raises a ``DeprecationWarning`` when it is
         fitted, and it needs ``rpy2`` and a working R installation.

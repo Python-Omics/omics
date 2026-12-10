@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -680,7 +680,7 @@ def cim_rcc_matrix(
     column-centred input block, following R's ``scale(..., center=TRUE,
     scale=FALSE)``; R does not apply ``cutoff`` to those mappings either.
     Differences from R: ``comp`` additionally accepts the legacy ``(k, None)``
-    form used by earlier pythomics releases, and rows/columns are labelled
+    form used by earlier py-omics releases, and rows/columns are labelled
     directly on the DataFrame.
     """
     indices = _comp_indices(result, comp)

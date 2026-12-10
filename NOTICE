@@ -1,13 +1,13 @@
-pythomics NOTICE
+py-omics NOTICE
 
-pythomics is a Python translation / derivative work of mixOmics.
+py-omics is a Python translation / derivative work of mixOmics.
 
 Upstream project: mixOmics
 Repository: https://github.com/mixOmics-org/mixOmics
 Reference commit (HEAD at time of audit): b46a71a431d95435da6578ea4652b5e7dec69132
 Upstream declared license: AGPL-3.0-only (see mixOmics DESCRIPTION, LICENSE.md, and SPDX headers in R source files)
 
-pythomics is distributed under the GNU Affero General Public License version 3 only (AGPL-3.0-only).
+py-omics is distributed under the GNU Affero General Public License version 3 only (AGPL-3.0-only).
 See the LICENSE file for the full license text.
 
 Recommended citation for mixOmics (from mixOmics inst/CITATION / CITATION.cff):

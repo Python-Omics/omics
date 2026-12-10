@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -9,7 +9,7 @@
 """Live comparison of the performance and tuning routines against mixOmics.
 
 The tests call the real functions of mixOmics and compare their output with
-the output of ``pythomics``.  The cross-validation folds are recorded with
+the output of ``py-omics``.  The cross-validation folds are recorded with
 ``trace()`` and given to the Python implementation, so that the comparison
 does not depend on the random number generators of R and of NumPy.
 """

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -386,7 +386,7 @@ def main(argv=None) -> int:
             )
 
     # ------------------------------------------------------------------
-    # Python / pythomics
+    # Python / py-omics
     # ------------------------------------------------------------------
     py_model = MINT(
         n_components=args.n_components,
@@ -400,7 +400,7 @@ def main(argv=None) -> int:
         init="svd.single",
     ).fit(X_dict, Y=Y, study=study)
 
-    print("\n=== Python / pythomics ===")
+    print("\n=== Python / py-omics ===")
     print("ncomp     :", py_model.n_components_)
     print("iter      :", py_model._mint_result.iter)
     for block in py_model.block_names_:

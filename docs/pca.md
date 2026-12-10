@@ -1,7 +1,7 @@
 # `pythomics.tools.pca`
 
 **Principal Component Analysis (PCA)** decomposes a single data matrix `X` of
-shape `(n, p)` into orthogonal components. `pythomics` implements the
+shape `(n, p)` into orthogonal components. `py-omics` implements the
 `mixOmics::pca()` workflow: complete data are decomposed with a singular value
 decomposition, and data with missing values use the iterative NIPALS
 algorithm. Log-ratio transformations for compositional data and the multilevel
@@ -52,7 +52,7 @@ estimator built on the same engine.
 
 ## Installation and import
 
-PCA is part of `pythomics`. The core computation only requires `numpy` and
+PCA is part of `py-omics`. The core computation only requires `numpy` and
 `pandas`; `matplotlib` is used by the scree plot.
 
 ```python

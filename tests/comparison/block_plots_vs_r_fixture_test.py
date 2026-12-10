@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -289,7 +289,7 @@ def test_the_clustered_image_map_matches_r(dataset):
     )
     # The variables that have the same values are interchangeable: the
     # clustering of two identical variables is a tie, and mixOmics and
-    # pythomics do not break it in the same way.  The matrix that is drawn is
+    # py-omics do not break it in the same way.  The matrix that is drawn is
     # the same, and the columns that are unique keep their position.
     raw = np.asarray(reference["raw"], dtype=float)
     _check(raw, data["raw"].to_numpy(), f"{dataset} raw matrix")

@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -27,7 +27,7 @@
 #' * the regression models call the internal `.perf.mixo_pls_cv` routine,
 #'   which is traced to record the folds of every cross-validation pass.
 #'
-#' The folds are stored with 0-based indices, the convention of `pythomics`.
+#' The folds are stored with 0-based indices, the convention of `py-omics`.
 #'
 #' Usage:
 #'   Rscript tests/comparison/r_reference/generate_perf_tune_fixtures.R [output_dir]

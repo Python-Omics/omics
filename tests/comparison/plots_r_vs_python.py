@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Sample, variable and loading plots: R (mixOmics) vs Python (pythomics)."""
+"""Sample, variable and loading plots: R (mixOmics) vs Python (py-omics)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ ATOL = 1e-6
 
 
 def _find_project_root() -> Path:
-    """Find the repository root containing the ``pythomics`` package."""
+    """Find the repository root containing the ``py-omics`` package."""
     here = Path(__file__).resolve().parent
     for candidate in [here, *here.parents, Path.cwd().resolve(), *Path.cwd().resolve().parents]:
         if (candidate / "pythomics").is_dir():
@@ -368,7 +368,7 @@ def render_r_figures(out_dir: Path) -> list[Path]:
 
 
 def render_python_figures(out_dir: Path) -> list[Path]:
-    """Render the figures of pythomics and return their paths."""
+    """Render the figures of py-omics and return their paths."""
     out_dir.mkdir(parents=True, exist_ok=True)
     models = build_models("nutrimouse")
     model = models["plsda"][0]
@@ -419,7 +419,7 @@ def side_by_side(r_path: Path, py_path: Path, out_path: Path) -> Path:
     axes[0].imshow(r_image)
     axes[0].set_title("R (mixOmics)", fontsize=11)
     axes[1].imshow(py_image)
-    axes[1].set_title("Python (pythomics)", fontsize=11)
+    axes[1].set_title("Python (py-omics)", fontsize=11)
     for axis in axes:
         axis.axis("off")
     figure.tight_layout()

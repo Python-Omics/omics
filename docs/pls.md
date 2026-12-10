@@ -2,7 +2,7 @@
 
 **Partial Least Squares (PLS)** is a family of latent-variable methods for
 relating two blocks of variables measured on the same samples: `X` of shape
-`(n, p)` and `Y` of shape `(n, q)`. `pythomics` implements the two-block
+`(n, p)` and `Y` of shape `(n, q)`. `py-omics` implements the two-block
 mixOmics workflows:
 
 | R (mixOmics) | Python (`pythomics.models`) |

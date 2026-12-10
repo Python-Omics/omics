@@ -7,7 +7,7 @@ samples: `X` of shape `(n, p)` and `Y` of shape `(n, q)`.
 Unlike classical CCA, RCC regularizes the covariance matrices `Cov(X)` and
 `Cov(Y)` by adding a multiple of the identity (ridge) or by estimating a
 shrinkage intensity (shrinkage), which makes it usable with collinear data or
-with more variables than samples. `pythomics` implements the algorithm of
+with more variables than samples. `py-omics` implements the algorithm of
 `mixOmics::rcc` and `mixOmics::tune.rcc`, and exposes the result as an
 `RCCResult` object with S3-like properties and methods.
 
@@ -46,7 +46,7 @@ canonical ones, are documented in [`docs/plots.md`](plots.md).
 
 ## Installation and import
 
-RCC is part of `pythomics`. The core computation only requires `numpy` and
+RCC is part of `py-omics`. The core computation only requires `numpy` and
 `pandas`; `joblib` is used by `tune_rcc` and `matplotlib` by the visualization
 methods.
 
@@ -224,7 +224,7 @@ text = str(model)
 #### `summary(cutoff=None, digits=4, what=None)`
 
 Computes and returns an `RCCSummary` with canonical correlations, communalities
-and redundancy. Unlike older `pythomics` releases, it never prints. `cutoff`
+and redundancy. Unlike older `py-omics` releases, it never prints. `cutoff`
 keeps variables with at least one `|corr| > cutoff` against the bisect
 `variates_X + variates_Y`, using a strict `>` as R does. When no variable is
 kept in either block, it raises the R message
@@ -521,7 +521,7 @@ blocks (RCC) versus multi-block/multi-study integration (MINT).
 
 ## R compatibility
 
-| `pythomics` | `mixOmics` / R |
+| `py-omics` | `mixOmics` / R |
 |---|---|
 | `rcc(...)` | `rcc(...)` |
 | `RCCResult.cor_named` | `object$cor` (names `1..k`) |
@@ -572,7 +572,7 @@ Notable differences:
 
 ### Final equivalence matrix
 
-| Area | `pythomics` entry point | R reference | Status | Evidence |
+| Area | `py-omics` entry point | R reference | Status | Evidence |
 |---|---|---|---|---|
 | Core fit | `rcc` | `rcc` | Exact numerics after per-component sign alignment | `tests/comparison/rcc_vs_r_test.py` |
 | Print / summary | `format_rcc`, `RCCSummary` | `print.rcc`, `summary.rcc` | Values exact; text approximate by design | `rcc_methods_test.py`, fixture tests |

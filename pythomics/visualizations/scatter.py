@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -23,7 +23,7 @@ def plot_pca(
     metadata,
     hue=None,
     style=None,
-    title="Análisis de Componentes Principales (PCA) - pythomics",
+    title="Análisis de Componentes Principales (PCA) - py-omics",
     figsize=(10, 8),
     palette='Set1',
     ax=None

@@ -1,6 +1,6 @@
-# This file is part of pythomics, a Python port of mixOmics.
+# This file is part of py-omics, a Python port of mixOmics.
 #
-# pythomics is free software: you can redistribute it and/or modify it
+# py-omics is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Affero General Public License as published by
 # the Free Software Foundation, version 3.
 #
@@ -23,7 +23,7 @@ def plot_biomarkers(
     top_n=30,
     block_colors=None,
     figsize=None,
-    title='Biomarker Loadings - pythomics'
+    title='Biomarker Loadings - py-omics'
 ):
     """
     Generates a plot showing the most important biomarkers (top_n) for each block in a model.
