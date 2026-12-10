@@ -450,13 +450,21 @@ plot_circos(
     comp=(1, 2),
     blocks=None,
     color_blocks=None,
+    color_y=None,
     color_cor=("#CE671C", "#343434"),
     show_intra_links=False,
     line=False,
     var_names=None,
     legend=True,
-    link_width=(0.1, 0.5),
-    segment_width=1.5,
+    legend_title="Expression",
+    ncol_legend=1,
+    size_legend=0.8,
+    size_variables=0.25,
+    size_labels=1.0,
+    var_adj=-0.33,
+    block_labels_adj=0.0,
+    link_width=(1.0, 1.0),
+    segment_width=25.0,
     title=None,
     ax=None,
     figsize=(10.0, 10.0),
@@ -464,21 +472,54 @@ plot_circos(
 ```
 
 Draws the circular plot of the blocks of a model, as
-`mixOmics::circosPlot` does. The similarity matrix, the links above the
-cut-off and the expression profiles of the variables are the ones of R; the
-radial layout is the one of `pycirclize`, and not the one of R.
+`mixOmics::circosPlot` does. The similarity matrix, the links, the order of
+the variables, the expression profiles and the layout of the figure are the
+ones of R.
+
+The figure is a square of 800 units, as the one of R: the links end at 260
+units from its centre, the ring of the blocks is at 285 units, the track of
+the expression is between 328 and 382 units and the names of the blocks are at
+400 units. The widths of the bands, which R gives in points, are converted
+with the size of the figure.
 
 - `cutoff`: the links whose absolute similarity is below this value are not
   drawn.
 - `blocks`: the blocks drawn; every block of the model is drawn by default.
+- `color_blocks`: the colours of the blocks; every block needs one colour, as
+  the argument `color.blocks` of R.
+- `color_y`: the colours of the classes; one colour per class, as the argument
+  `color.Y` of R. The default is the palette of mixOmics.
 - `show_intra_links`: whether the links between the variables of one block
   are drawn; they are always part of the data.
-- `line`: whether the mean expression of the variables is drawn in the outer
-  ring.
+- `line`: whether the mean expression of the variables is drawn in the track
+  that surrounds the ring. **The default is `False`, as in R**; pass
+  `line=True` to draw the expression of the classes and their legend.
+- `var_names`: the names that are drawn for the variables of every block, as
+  the argument `var.names` of R. Every block needs a name for each of its
+  variables, and the message of R is raised when it does not.
+- `legend_title`, `ncol_legend`, `size_legend`, `size_variables`,
+  `size_labels`: the title of the legend of the classes, its number of
+  columns and the sizes of the legends and of the labels, as the arguments of
+  R.
+- `var_adj`, `block_labels_adj`: the radial adjustment of the names of the
+  variables, in units of the width of the band of the block, and of the names
+  of the blocks.
+- `link_width`: the range of the widths of the links, in points, as the
+  argument `linkWidth` of R.
+
+The name of a variable is unique in the similarity matrix, because the name of
+its block is appended to it, as `circosPlot` does; the text that is drawn is
+the name of the variable, without the suffix. The expression that is drawn is
+the mean of the scaled data of the model, because the blocks of a fitted model
+are scaled, as in R.
 
 The data of the plot are the key `"M"` (the similarity matrix), the key
-`"links"` (the links above the cut-off) and the key `"profiles"` (the mean
-and the deviation of the expression of every variable in every class).
+`"links"` (the links above the cut-off), the key `"profiles"` (the mean and
+the deviation of the expression of every variable in every class), the key
+`"order"` (the order of the variables of every block), the key
+`"band_profiles"` (the expression that is drawn, in the order of the bands),
+the key `"layout"` (the angles of the bands) and the key `"polylines"` (the
+expression that is drawn, one line per class and per block).
 
 ### `plot_cim`
 
@@ -627,12 +668,19 @@ block models.
 
 ## Intentional differences
 
-- **The radial layout of the circular plot.** The similarity matrix, the links
-  and the expression profiles of `plot_circos` are the ones of R, but the
-  radial layout is the one of `pycirclize`: the segments of the blocks, the
-  angles of the variables and the curves of the links are placed by
-  `pycirclize` and not by the internal routines of mixOmics. The data that the
-  plot draws are compared, not the pixels.
+- **The sizes of the labels of the circular plot.** mixOmics draws its labels
+  with `cex`, a multiplier of the 12 points base font of its 800 pixels wide
+  device; the default of `size.variables` (0.25) therefore gives 3 points,
+  which is not readable. `plot_circos` keeps the argument and its default and
+  converts it to points with the rule `size * 48 * width / 8` for the names of
+  the variables, so that their default size is the size of the names of the
+  blocks, and with the rule `size * 12 * width / 8` for the names of the
+  blocks and for the legends. The names of the variables are reduced
+  together when the longest one would reach the track of the expression.
+- **The colours of the links of the circular plot.** The default of
+  `plot_circos` is the orange and the grey of its own palette; the default of
+  mixOmics is the firebrick of the positive correlations and the dodger blue
+  of the negative ones. The colours do not change the data that are drawn.
 - **The order of the columns of the clustered image map.** The variables that
   have exactly the same values are interchangeable: the clustering of two
   identical variables is a tie, and the two implementations do not break it in
@@ -685,6 +733,9 @@ block models.
 | Edges of the blocks | `network` | `network` | Exact |
 | Similarity matrix of the circular plot | `circosPlot` | `plot_circos` | Exact at `atol=1e-6` |
 | Links of the circular plot | `circosPlot` | `plot_circos` | Exact |
+| Order of the variables of the circular plot | `circosPlot` | `plot_circos` | Exact |
+| Expression that the circular plot draws | `circosPlot` | `plot_circos` | Exact at `atol=1e-6` |
+| Angles of the bands of the circular plot | `circosPlot` | `plot_circos` | Exact at `atol=1e-6` |
 | Expression profiles of the circular plot | `circosPlot` | `plot_circos` | Exact at `atol=1e-6` |
 | Matrix of the clustered image map | `cimDiablo` | `plot_cim` | Exact at `atol=1e-6` |
 | Order of the rows and of the columns | `cimDiablo` | `plot_cim` | Exact, up to the variables that have the same values |
@@ -692,7 +743,7 @@ block models.
 | Correlations of the blocks | `plotDiablo` | `plot_diablo` | Exact at `atol=1e-6` |
 | Error rates of the votes of the blocks | `plot.perf.sgccda.mthd` | `plot_perf` | Exact at `atol=1e-6` |
 | Error rate of the candidates of the blocks | `plot.tune.block.splsda` | `plot_tune` | Exact at `atol=1e-6` |
-| Axes, legends and aesthetics | `ggplot2` | `matplotlib` | Different rendering |
+| Axes, legends and aesthetics | `ggplot2` and base graphics | `matplotlib` | Different rendering |
 
 ---
 
@@ -719,6 +770,22 @@ pytest tests/comparison/block_plots_vs_r_test.py -q -m r_oracle
 - The fixture test compares the committed R fixtures with the Python plots.
 - The oracle test regenerates the fixtures with the installed mixOmics and
   compares them again; it is skipped when R or mixOmics is not available.
+- The fixtures repeat the pipeline of `circosPlot`: the scaled data of the
+  model is gathered, the mean and the deviation of every variable are
+  computed in every class, the pairs are sorted by their mean and the bands
+  of the blocks are built with `genChr`. The order of the variables, the
+  expression that is drawn and the angles of the bands are compared with the
+  ones of R.
+- The notebook
+  [`block_plots_r_vs_python.ipynb`](../tests/comparison/block_plots_r_vs_python.ipynb)
+  draws the circular plot of R and the circular plot of Python side by side,
+  with the lines of the expression, and reports the numerical checks of every
+  output.
+
+```bash
+python tests/comparison/block_plots_r_vs_python.py
+jupyter nbconvert --to notebook --execute --inplace tests/comparison/block_plots_r_vs_python.ipynb
+```
 
 ### Maximum difference per dataset, model and output
 
@@ -754,6 +821,9 @@ mixOmics compute, with the tolerance of `atol=1e-6`:
 | Similarity matrix of the circular plot | `nutrimouse` | 1.2e-15 |
 | Links of the circular plot | `nutrimouse` | 1.2e-15 |
 | Expression profiles of the circular plot | `nutrimouse` | 1.1e-15 |
+| Order of the variables of the circular plot | `nutrimouse` | 0 (exact) |
+| Expression that the circular plot draws | `nutrimouse` | 6.1e-15 |
+| Angles of the bands of the circular plot | `nutrimouse` | 0 (exact) |
 | Matrix of the clustered image map | `nutrimouse` | 0 (exact) |
 | Variates of the blocks | `nutrimouse` | 2.7e-15 |
 | Correlations of the blocks | `nutrimouse` | 2.8e-16 |
@@ -763,6 +833,9 @@ mixOmics compute, with the tolerance of `atol=1e-6`:
 | Correlations of the variables | `breast.TCGA` | 8.7e-16 |
 | Similarity matrix of the network | `breast.TCGA` | 2.6e-15 |
 | Similarity matrix of the circular plot | `breast.TCGA` | 2.6e-15 |
+| Order of the variables of the circular plot | `breast.TCGA` | 0 (exact) |
+| Expression that the circular plot draws | `breast.TCGA` | 4.7e-15 |
+| Angles of the bands of the circular plot | `breast.TCGA` | 0 (exact) |
 | Matrix of the clustered image map | `breast.TCGA` | 0 (exact) |
 | Variates of the blocks | `breast.TCGA` | 3.2e-14 |
 | Correlations of the blocks | `breast.TCGA` | 4.4e-16 |
@@ -839,8 +912,9 @@ example of DIABLO of mixOmics.
 ## Limitations and out of scope
 
 - The figures are drawn with `matplotlib`, so the axes, the legends and the
-  annotations are not pixel-identical to the `ggplot2` figures of R; the data
-  that were drawn are identical.
+  annotations are not pixel-identical to the figures of R, which are drawn
+  with `ggplot2` or with the base graphics; the data that were drawn are
+  identical.
 - `plot_loadings` does not support the canonical models: mixOmics 6.39.0 does
   not register a `selectVar` method for them, and the Python function raises
   the same error. See
