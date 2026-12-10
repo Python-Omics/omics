@@ -93,6 +93,16 @@ prediction = model.predict({name: values.iloc[:5] for name, values in blocks.ite
 print(prediction["AveragedPredict"].shape)
 ```
 
+The notebook
+[`notebooks/diablo_example.ipynb`](../notebooks/diablo_example.ipynb) fits a
+DIABLO model on the `breast.TCGA` data, the example of DIABLO of mixOmics, and
+shows every plot of the model, the prediction on the test data and, on demand,
+the cross-validation and the selection of the number of variables:
+
+```bash
+jupyter nbconvert --to notebook --execute --inplace notebooks/diablo_example.ipynb
+```
+
 ---
 
 ## API reference

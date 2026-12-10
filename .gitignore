@@ -45,6 +45,7 @@ data/
 *.log
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 Rplots*.pdf
 
