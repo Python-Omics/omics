@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 from pythomics.datasets import load_nutrimouse
-from pythomics.models.block import block_splsda
+from pythomics.models.block import block_pls, block_splsda
 from pythomics.visualizations.cim import (
     _hclust_complete,
     _leaf_order,
@@ -434,5 +434,20 @@ def test_the_circular_plot_works_with_two_blocks_and_two_classes():
     assert len(result.data["levels"]) == 2
     assert len(result.data["blocks"]) == 2
     assert len(result.data["polylines"]) == 4
+
+
+def test_the_circular_plot_draws_a_model_without_classes():
+    """The circular plot of a regression model is drawn without the expression."""
+    generator = np.random.default_rng(0)
+    blocks = {
+        "a": generator.normal(size=(30, 8)),
+        "b": generator.normal(size=(30, 6)),
+    }
+    model = block_pls(blocks, Y=generator.normal(size=(30, 2)), ncomp=2)
+
+    result = plot_circos(model, cutoff=0.3, line=True)
+
+    assert result.data["levels"] == []
+    assert result.data["polylines"] == []
 
 

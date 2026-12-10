@@ -840,7 +840,7 @@ def plot_circos(
                 title_fontsize=legend_size,
             )
         ]
-        if line:
+        if line and levels:
             handles = [
                 mlines.Line2D(
                     [], [],
