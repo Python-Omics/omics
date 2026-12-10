@@ -13,6 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from pythomics.datasets import load_nutrimouse
@@ -22,10 +23,11 @@ from pythomics.visualizations.cim import (
     _leaf_order,
     _r_dist_euclidean,
     cim_data,
+    plot_cim,
 )
-from pythomics.visualizations.circos import circos_data
-from pythomics.visualizations.network import network_matrices
-from pythomics.visualizations.plot_diablo import diablo_data
+from pythomics.visualizations.circos import circos_data, plot_circos
+from pythomics.visualizations.network import network, network_matrices
+from pythomics.visualizations.plot_diablo import diablo_data, plot_diablo
 from pythomics.visualizations.plot_indiv import plot_indiv
 from pythomics.visualizations.plot_loadings import plot_loadings
 from pythomics.visualizations.plot_var import orthogonalise, plot_var
@@ -226,3 +228,55 @@ def test_the_diablo_plot_holds_the_correlations_of_the_blocks(model):
         data["correlations"][(1, 0)], abs=1e-12
     )
     assert data["correlations"][(0, 0)] == pytest.approx(1.0, abs=1e-12)
+
+
+def test_the_loading_method_draws_the_same_as_the_function(model):
+    """The method of the model and the function draw the same loading plot."""
+    method = model.plot_loadings()
+    function = plot_loadings(model)
+
+    assert list(method.data["loadings"]) == list(function.data["loadings"])
+    for name, frame in method.data["loadings"].items():
+        pd.testing.assert_frame_equal(frame, function.data["loadings"][name])
+
+
+def test_the_network_method_draws_the_same_as_the_function(model):
+    """The method of the model and the function draw the same network."""
+    method = model.network(cutoff=0.3)
+    function = network(model, cutoff=0.3)
+
+    assert len(method.data["matrices"]) == len(function.data["matrices"])
+    for drawn, expected in zip(
+        method.data["matrices"], function.data["matrices"]
+    ):
+        pd.testing.assert_frame_equal(drawn, expected)
+
+
+def test_the_circular_method_draws_the_same_as_the_function(model):
+    """The method of the model and the function draw the same circular plot."""
+    method = model.plot_circos(cutoff=0.3)
+    function = plot_circos(model, cutoff=0.3)
+
+    pd.testing.assert_frame_equal(method.data["M"], function.data["M"])
+    pd.testing.assert_frame_equal(method.data["links"], function.data["links"])
+    assert method.data["variables"] == function.data["variables"]
+
+
+def test_the_image_map_method_draws_the_same_as_the_function(model):
+    """The method of the model and the function draw the same image map."""
+    method = model.plot_cim()
+    function = plot_cim(model)
+
+    pd.testing.assert_frame_equal(method.data["mat"], function.data["mat"])
+    assert method.data["col.names"] == function.data["col.names"]
+
+
+def test_the_diablo_method_draws_the_same_as_the_function(model):
+    """The method of the model and the function draw the same matrix."""
+    method = model.plot_diablo(ncomp=1)
+    function = plot_diablo(model, ncomp=1)
+
+    assert method.data["blocks"] == function.data["blocks"]
+    for name, values in method.data["variates"].items():
+        assert np.allclose(values, function.data["variates"][name])
+
