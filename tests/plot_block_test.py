@@ -9,6 +9,7 @@
 """Unit tests of the plots of the block models."""
 
 import matplotlib
+import matplotlib.legend
 
 matplotlib.use("Agg")
 
@@ -351,5 +352,87 @@ def test_the_circular_plot_rejects_wrong_class_colors(model):
         plot_circos(model, cutoff=0.3, color_y=["red"])
 
     assert str(error.value) == "'color_y' must be of length 5"
+
+
+def _legends(result):
+    """Return the legends that a plot holds."""
+    return [
+        artist
+        for artist in result.ax.get_children()
+        if isinstance(artist, matplotlib.legend.Legend)
+    ]
+
+
+def test_the_circular_plot_draws_one_line_per_class_and_block(model):
+    """The expression of every class is drawn on the track of every block."""
+    result = plot_circos(model, cutoff=0.3, line=True)
+
+    polylines = result.data["polylines"]
+    assert len(polylines) == len(result.data["levels"]) * len(result.data["blocks"])
+    for entry in polylines:
+        assert entry["points"] >= 2
+
+
+def test_the_circular_plot_draws_the_legends_of_r(model):
+    """The plot holds the four legends of mixOmics."""
+    result = plot_circos(model, cutoff=0.3, line=True)
+
+    legends = _legends(result)
+    titles = [legend.get_title().get_text() for legend in legends]
+    labels = [
+        text.get_text() for legend in legends for text in legend.get_texts()
+    ]
+    assert titles.count("Correlations") == 1
+    assert titles.count("Expression") == 1
+    assert titles.count("Correlation cut-off") == 1
+    assert "Comp 1-2" in labels
+    assert "Positive Correlation" in labels
+    assert "Negative Correlation" in labels
+    for level in result.data["levels"]:
+        assert level in labels
+
+
+def test_the_circular_plot_hides_the_expression_legend_without_lines(model):
+    """The legend of the expression is only drawn with the lines."""
+    result = plot_circos(model, cutoff=0.3, line=False)
+
+    legends = _legends(result)
+    titles = [legend.get_title().get_text() for legend in legends]
+    assert "Expression" not in titles
+    assert len(legends) == 3
+    assert result.data["polylines"] == []
+
+
+def test_the_circular_plot_works_with_two_blocks_and_two_classes():
+    """The circular plot is drawn with two blocks and two classes."""
+    dataset = load_nutrimouse()
+    blocks = {
+        "gene": dataset.gene.iloc[:, :20],
+        "lipid": dataset.lipid.iloc[:, :10],
+    }
+    classes = pd.Series(
+        [str(value) for value in dataset.diet], dtype="category"
+    )
+    model = block_splsda(
+        blocks,
+        Y=classes,
+        ncomp=2,
+        keepX={"gene": [5, 3], "lipid": [3, 2]},
+        design=1,
+    )
+    keep = classes.isin(["coc", "fish"])
+
+    small = block_splsda(
+        {name: values[keep.to_numpy()] for name, values in blocks.items()},
+        Y=classes[keep.to_numpy()],
+        ncomp=2,
+        keepX={"gene": [5, 3], "lipid": [3, 2]},
+        design=1,
+    )
+    result = plot_circos(small, cutoff=0.3, line=True)
+
+    assert len(result.data["levels"]) == 2
+    assert len(result.data["blocks"]) == 2
+    assert len(result.data["polylines"]) == 4
 
 

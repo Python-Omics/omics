@@ -9,8 +9,19 @@
 """Circular plots of the blocks of a model, the equivalent of ``circosPlot``.
 
 The module ports ``mixOmics::circosPlot``: the similarity matrix, the links
-above the cut-off and the expression profiles of the variables are the ones of
-R.  The radial layout is the one of ``pycirclize``, and not the one of R.
+above the cut-off, the order of the variables and the expression profiles of
+the variables are the ones of R.
+
+The drawing uses ``matplotlib`` in Cartesian coordinates and not ``pycirclize``
+in polar coordinates, because the layout of R is a square whose elements are
+placed at given distances from its centre: the links end at 260 units, the
+ring of the blocks is at 285 units, the track of the expression is between 328
+and 382 units and the names of the blocks are at 400 units, on a square of 800
+units.  The polar coordinates of ``pycirclize`` cannot place the legends of
+R, which are the four corners of the square, nor the track of the expression
+between the ring and the names of the blocks.  The user units of R are kept:
+the square of the figure holds 800 units, and the widths of the bands, which
+R gives in points, are converted with the size of the figure.
 """
 
 from __future__ import annotations
@@ -23,7 +34,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from ._palette import brewer_paired
+from ._palette import _ramp_palette, _rgb_to_hex, adjust_color, brewer_paired
 from ._plot_common import (
     PlotResult,
     block_data,
@@ -50,6 +61,18 @@ TEXT_FONT_BASE = 12.0
 #: readable; the base of 48 points gives the names of the variables the size
 #: of the names of the blocks.
 VARIABLE_FONT_BASE = 48.0
+
+#: The size of the square of the figure of mixOmics, in its user units.
+FIGURE_SIZE = 800.0
+
+#: The centre of the circle of mixOmics, in its user units.
+CENTRE = FIGURE_SIZE / 2.0
+
+#: The width of the track of the expression of mixOmics, in points.
+LINE_PLOT_WIDTH = 90.0
+
+#: The gap between the blocks of mixOmics, in degrees.
+BLOCK_GAP = 2.0
 
 
 def _font_size(
@@ -215,6 +238,79 @@ def _band_layout(blocks: list[str], order: dict, gap: float = 2.0) -> dict:
             )
         position += sizes[index]
     return {"blocks": blocks_out, "bands": bands, "gap": float(gap)}
+
+
+def _polar(angle, radius, centre):
+    """Return the coordinates of the points of a circle.
+
+    The angles of mixOmics increase clockwise, as the angles of a clock: the
+    angle 270 is the top of the circle and the angle 0 its right side.
+    """
+    rad = np.radians(np.asarray(angle, dtype=float))
+    return centre + radius * np.cos(rad), centre - radius * np.sin(rad)
+
+
+def _block_shades(color_blocks, blocks: list[str]) -> dict:
+    """Return the two shades of every block, as ``genChr`` does.
+
+    The first band of a block uses the dark shade and the second one the
+    clear shade, and the shades of a block are the same colour with two
+    transparencies.
+    """
+    if color_blocks is None:
+        palette = brewer_paired(12)
+        if len(blocks) > 6:
+            palette = _rgb_to_hex(_ramp_palette(palette, 2 * len(blocks)))
+        shades = {}
+        for index, name in enumerate(blocks):
+            dark = palette[2 * index + 1]
+            clear = palette[2 * index]
+            shades[name] = (dark, clear)
+        return shades
+    if len(color_blocks) != len(blocks):
+        raise ValueError(f"'color_blocks' must be of length {len(blocks)}")
+    shades = {}
+    for name, color in zip(blocks, color_blocks):
+        shades[name] = (adjust_color(str(color), 0.5), str(color))
+    return shades
+
+
+def _text_width(text: str, fontsize: float) -> float:
+    """Return the width of a text in points.
+
+    The width is measured with the font of ``matplotlib``, so that the size
+    of the names of the variables can be reduced when they would reach the
+    track of the expression.
+    """
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextPath
+
+    path = TextPath((0, 0), text, prop=FontProperties(size=fontsize))
+    return float(path.get_extents().width)
+
+
+def _label_rotation(angle: float) -> tuple[float, bool]:
+    """Return the rotation of a label and whether it is on the right side.
+
+    The labels of the variables follow the radius of the circle: they read
+    outwards on the right side of the circle and inwards on the left side, so
+    that they are never upside down.
+    """
+    direction = (360.0 - angle) % 360.0
+    right = direction <= 90.0 or direction > 270.0
+    rotation = (-angle) % 360.0 if right else (-angle + 180.0) % 360.0
+    return rotation, right
+
+
+def _tangent_rotation(angle: float) -> float:
+    """Return the rotation of a label that follows the circle.
+
+    The label is flipped when it would be upside down.
+    """
+    rotation = (-angle + 90.0) % 360.0
+    if 90.0 < rotation < 270.0:
+        rotation -= 180.0
+    return rotation
 
 
 def circos_data(
@@ -442,7 +538,6 @@ def circos_data(
         "levels": levels,
     }
 
-
 def plot_circos(
     model,
     cutoff: float = 0.5,
@@ -462,17 +557,23 @@ def plot_circos(
     size_labels: float = 1.0,
     var_adj: float = -0.33,
     block_labels_adj: float = 0.0,
-    link_width: tuple[float, float] = (0.1, 0.5),
-    segment_width: float = 1.5,
+    link_width: tuple[float, float] = (1.0, 1.0),
+    segment_width: float = 25.0,
     title: str | None = None,
     ax=None,
     figsize: tuple[float, float] = (10.0, 10.0),
 ) -> PlotResult:
     """Draw the circular plot of the blocks of a model.
 
-    Port of ``mixOmics::circosPlot``.  The similarity matrix, the links and
-    the expression profiles are the ones of R; the radial layout is the one of
-    ``pycirclize``, and not the one of R.
+    Port of ``mixOmics::circosPlot``.  The similarity matrix, the links, the
+    order of the variables, the expression profiles and the layout of the
+    figure are the ones of R.
+
+    The figure is a square of 800 units, as the one of R: the links end at
+    260 units from its centre, the ring of the blocks is at 285 units, the
+    track of the expression is between 328 and 382 units and the names of the
+    blocks are at 400 units.  The widths of the bands, which R gives in
+    points, are converted with the size of the figure.
 
     Parameters
     ----------
@@ -485,7 +586,8 @@ def plot_circos(
     blocks : sequence of str, optional
         The blocks drawn; every block of the model is drawn by default.
     color_blocks : sequence of str, optional
-        The colours of the blocks.
+        The colours of the blocks; every block needs one colour, as the
+        argument ``color.blocks`` of ``circosPlot``.
     color_y : sequence of str, optional
         The colours of the classes; one colour per class, as the argument
         ``color.Y`` of ``circosPlot``.
@@ -494,7 +596,8 @@ def plot_circos(
     show_intra_links : bool, default=False
         Whether the links between the variables of one block are drawn.
     line : bool, default=False
-        Whether the mean expression of the variables is drawn.
+        Whether the mean expression of the variables is drawn.  The default
+        is the one of R.
     var_names : dict, optional
         The names that are drawn for the variables of every block, as the
         argument ``var.names`` of ``circosPlot``.  Every block needs a name
@@ -516,10 +619,11 @@ def plot_circos(
         width of the band of the block.
     block_labels_adj : float, default=0.0
         The radial adjustment of the names of the blocks.
-    link_width : tuple of float, default=(0.1, 0.5)
-        The range of the widths of the links.
-    segment_width : float, default=1.5
-        The width of the segments of the blocks.
+    link_width : tuple of float, default=(1.0, 1.0)
+        The range of the widths of the links, in points, as the argument
+        ``linkWidth`` of ``circosPlot``.
+    segment_width : float, default=25.0
+        The width of the bands of the blocks, in points.
     title : str, optional
         The title of the plot.
     ax : matplotlib.axes.Axes, optional
@@ -532,9 +636,8 @@ def plot_circos(
     PlotResult
         The figure, the axes and the data that were drawn.
     """
-    import matplotlib.pyplot as plt
     import matplotlib.lines as mlines
-    import pycirclize
+    import matplotlib.pyplot as plt
 
     if isinstance(comp, int):
         comp = (1, comp)
@@ -542,154 +645,258 @@ def plot_circos(
         model, comp=comp, cutoff=cutoff, blocks=blocks,
         show_intra_links=show_intra_links, var_names=var_names,
     )
-    if color_blocks is None:
-        palette = brewer_paired(12)
-        color_blocks = [
-            palette[index % len(palette)] for index in range(len(data["blocks"]))
-        ]
-    if len(color_blocks) < len(data["blocks"]):
-        raise ValueError(
-            f"'color_blocks' must be of length {len(data['blocks'])}"
-        )
+    blocks_order = data["blocks"]
     levels = data["levels"]
+    shades = _block_shades(color_blocks, blocks_order)
     if color_y is None:
         color_y = mixo_colors(len(levels))
     elif len(color_y) != len(levels):
         raise ValueError(f"'color_y' must be of length {len(levels)}")
 
-    sectors = {
-        name: len(data["order"][name]) for name in data["blocks"]
-    }
-    if sum(sectors.values()) == 0:
-        raise ValueError(
-            "No variable exceeded the variance threshold. Review keepX or cutoff."
-        )
-    circos = pycirclize.Circos(sectors, space=5)
-
-    variable_size = _font_size(size_variables, figsize, VARIABLE_FONT_BASE)
-    label_size = _font_size(size_labels, figsize)
-    for sector in circos.sectors:
-        track_block = sector.add_track((70, 75))
-        color = color_blocks[data["blocks"].index(sector.name)]
-        track_block.axis(fc="none", ec="black", lw=0.5, alpha=0.5)
-        sector.text(
-            sector.name,
-            r=105 + block_labels_adj * 25,
-            size=label_size,
-            weight="bold",
-        )
-        names = data["band_labels"][sector.name]
-        for index in range(len(names)):
-            alpha = 0.8 if index % 2 == 0 else 0.4
-            sector.rect(
-                index, index + 1, r_lim=(70, 75), fc=color, alpha=alpha, ec="none"
-            )
-        for index, name in enumerate(names):
-            sector.text(
-                name,
-                r=72.5 + var_adj * 5,
-                x=index + 0.5,
-                orientation="vertical",
-                size=variable_size,
-                color="black",
-            )
-        if line and sector.name in data["band_profiles"]:
-            track_expression = sector.add_track((80, 100))
-            positions = np.arange(len(names)) + 0.5
-            profile = data["band_profiles"][sector.name]
-            values = np.vstack([profile[level] for level in levels])
-            minimum = float(values.min())
-            maximum = float(values.max())
-            for index, level in enumerate(levels):
-                track_expression.line(
-                    positions,
-                    profile[level],
-                    color=color_y[index],
-                    lw=1.2,
-                    vmin=minimum,
-                    vmax=maximum,
-                )
-
-    positions_of = {}
-    for band in data["layout"]["bands"]:
-        positions_of[band["name"]] = (band["block"], band["index"])
-    for link in data["links"].itertuples(index=False):
-        if not show_intra_links and link.chr1 == link.chr2:
-            continue
-        first = positions_of[link.feat1]
-        second = positions_of[link.feat2]
-        color = color_cor[0] if link.value > 0 else color_cor[1]
-        alpha = min(
-            max((abs(link.value) - float(cutoff)) / (1 - float(cutoff)) * 0.8 + 0.2, 0.2),
-            0.8,
-        )
-        circos.link(
-            (first[0], first[1] + 0.48, first[1] + 0.52),
-            (second[0], second[1] + 0.48, second[1] + 0.52),
-            r1=68,
-            r2=68,
-            color=color,
-            alpha=alpha,
-        )
+    # The geometry of the figure of mixOmics, in its user units.
+    segment_width = float(segment_width)
+    circle_r = CENTRE - segment_width - LINE_PLOT_WIDTH
+    links_r = circle_r - segment_width
+    line_plot_r = circle_r + segment_width
+    track_low = line_plot_r + LINE_PLOT_WIDTH / 5.0
+    track_high = line_plot_r + LINE_PLOT_WIDTH - LINE_PLOT_WIDTH / 5.0
+    points_per_unit = 72.0 * float(figsize[0]) / FIGURE_SIZE
 
     if ax is None:
-        fig, axis = plt.subplots(figsize=figsize, subplot_kw={"polar": True})
+        fig, axis = plt.subplots(figsize=figsize)
+        fig.subplots_adjust(left=0.03, right=0.97, bottom=0.03, top=0.97)
     else:
         axis = ax
         fig = axis.figure
-    circos.plotfig(ax=axis)
+    axis.set_xlim(0.0, FIGURE_SIZE)
+    axis.set_ylim(0.0, FIGURE_SIZE)
+    axis.set_aspect("equal")
+    axis.axis("off")
 
-    axis.text(
-        0.0,
-        1.05,
-        f"Comp {comp[0]}-{comp[1]}",
-        transform=axis.transAxes,
-        fontsize=10,
-    )
-    axis.text(
-        1.0,
-        1.05,
-        f"Correlation cut-off\n    r={cutoff}",
-        transform=axis.transAxes,
-        fontsize=10,
-        ha="right",
-    )
+    layout = data["layout"]
+
+    # The bands of the blocks: the first band of a block is dark and the
+    # second one is clear, as ``genChr`` does.
+    band_color = {}
+    counters = {name: 0 for name in blocks_order}
+    for band in layout["bands"]:
+        dark, clear = shades[band["block"]]
+        band_color[band["name"]] = dark if counters[band["block"]] % 2 == 0 else clear
+        counters[band["block"]] += 1
+    for band in layout["bands"]:
+        span = abs(band["angle_end"] - band["angle_start"])
+        angles = np.linspace(
+            band["angle_end"], band["angle_start"], max(2, int(np.ceil(5 * span)))
+        )
+        x, y = _polar(angles, circle_r, CENTRE)
+        axis.plot(
+            x,
+            y,
+            color=band_color[band["name"]],
+            linewidth=segment_width,
+            solid_capstyle="butt",
+            zorder=1,
+        )
+
+    # The links: a cubic Bezier curve whose control points are the centre of
+    # the circle, as ``.circos_draw_links`` does.
+    angles_of = {band["name"]: band["angle_mid"] for band in layout["bands"]}
+    widths = sorted(float(value) for value in link_width)
+    if len(widths) == 1:
+        widths = widths * 2
+    if len(widths) != 2:
+        raise ValueError(
+            "'link_width' must be a numeric of length 2 (or 1) specifying the "
+            "range of widths used for link lines based on similarity measures."
+        )
+    values = np.abs(data["links"]["value"].to_numpy()) if len(data["links"]) else None
+    weakest = float(values.min()) if values is not None and len(values) else 1.0
+    t = np.linspace(0.0, 1.0, 60)
+    for link in data["links"].itertuples(index=False):
+        if not show_intra_links and link.chr1 == link.chr2:
+            continue
+        first = _polar(angles_of[link.feat1], links_r, CENTRE)
+        second = _polar(angles_of[link.feat2], links_r, CENTRE)
+        x = (1 - t) ** 3 * first[0] + 3 * t * (1 - t) * CENTRE + t ** 3 * second[0]
+        y = (1 - t) ** 3 * first[1] + 3 * t * (1 - t) * CENTRE + t ** 3 * second[1]
+        strength = abs(float(link.value))
+        if weakest < 1.0:
+            width = widths[0] + (strength - weakest) / (1.0 - weakest) * (
+                widths[1] - widths[0]
+            )
+        else:
+            width = widths[1]
+        color = color_cor[0] if link.value > 0 else color_cor[1]
+        axis.plot(x, y, color=color, linewidth=width, alpha=0.4, zorder=2)
+
+    # The expression of the variables: one line per class and per block, on
+    # the scale of the block.
+    polylines = []
+    if line and data["band_profiles"]:
+        for block in blocks_order:
+            bands = [
+                band for band in layout["bands"] if band["block"] == block
+            ]
+            profile = data["band_profiles"][block]
+            means = np.vstack([profile[level] for level in levels])
+            if not means.size or np.all(np.isnan(means)):
+                continue
+            low = float(np.nanmin(means))
+            high = float(np.nanmax(means))
+            for index, level in enumerate(levels):
+                values = np.asarray(profile[level], dtype=float)
+                keep = ~np.isnan(values)
+                if int(np.sum(keep)) < 2:
+                    continue
+                if high > low:
+                    radius = track_low + (values[keep] - low) / (high - low) * (
+                        track_high - track_low
+                    )
+                else:
+                    radius = np.full(int(np.sum(keep)), (track_low + track_high) / 2.0)
+                angles = [
+                    band["angle_mid"] for band, flag in zip(bands, keep) if flag
+                ]
+                x, y = _polar(angles, radius, CENTRE)
+                axis.plot(x, y, color=color_y[index], linewidth=1.0, zorder=3)
+                polylines.append(
+                    {"block": block, "level": level, "points": int(np.sum(keep))}
+                )
+
+    # The names of the variables: they are written on the ring, and they are
+    # reduced when they would reach the track of the expression.
+    labels = data["band_labels"]
+    variable_size = _font_size(size_variables, figsize, VARIABLE_FONT_BASE)
+    label_radius = circle_r + segment_width * float(var_adj)
+    available = max(track_low - label_radius, 0.0) * points_per_unit
+    scale = 1.0
+    for name in blocks_order:
+        for text in labels[name]:
+            if not text:
+                continue
+            width = _text_width(text, variable_size)
+            if width > 0:
+                scale = min(scale, available / width)
+    variable_size *= scale
+    for name in blocks_order:
+        for band in layout["bands"]:
+            if band["block"] != name:
+                continue
+            text = labels[name][band["index"]]
+            rotation, right = _label_rotation(band["angle_mid"])
+            x, y = _polar(band["angle_mid"], label_radius, CENTRE)
+            axis.text(
+                x,
+                y,
+                text,
+                rotation=rotation,
+                rotation_mode="anchor",
+                ha="left" if right else "right",
+                va="center",
+                fontsize=variable_size,
+                color="black",
+                zorder=4,
+            )
+
+    # The names of the blocks: they follow the circle, outside the track of
+    # the expression.
+    label_size = _font_size(size_labels, figsize)
+    shift = 0.0 if line else 55.0
+    block_radius = CENTRE - shift - float(block_labels_adj) * 55.0
+    for block in layout["blocks"]:
+        angle = (block["start"] + block["end"]) / 2.0
+        x, y = _polar(angle, block_radius, CENTRE)
+        axis.text(
+            x,
+            y,
+            block["name"],
+            rotation=_tangent_rotation(angle),
+            rotation_mode="anchor",
+            ha="center",
+            va="center",
+            fontsize=label_size,
+            color="black",
+            zorder=4,
+        )
+
     if legend:
-        positive = mlines.Line2D(
-            [], [], color=color_cor[0], label="Positive Correlation", linewidth=2
-        )
-        negative = mlines.Line2D(
-            [], [], color=color_cor[1], label="Negative Correlation", linewidth=2
-        )
-        legend_cor = axis.legend(
-            handles=[positive, negative],
-            loc="lower left",
-            title="Correlations",
-            bbox_to_anchor=(-0.1, -0.1),
-            frameon=False,
-            fontsize=_font_size(size_legend, figsize),
-        )
-        axis.add_artist(legend_cor)
+        legend_size = _font_size(size_legend, figsize)
+        handles = [
+            mlines.Line2D(
+                [], [], color=color_cor[0], marker="o", linestyle="none", markersize=6
+            ),
+            mlines.Line2D(
+                [], [], color=color_cor[1], marker="o", linestyle="none", markersize=6
+            ),
+        ]
+        legends = [
+            axis.legend(
+                handles=handles,
+                labels=["Positive Correlation", "Negative Correlation"],
+                title="Correlations",
+                loc="lower left",
+                bbox_to_anchor=(0.0, 0.0),
+                borderaxespad=0.0,
+                frameon=False,
+                fontsize=legend_size,
+                title_fontsize=legend_size,
+            )
+        ]
         if line:
             handles = [
                 mlines.Line2D(
-                    [], [], color=color_y[index], marker="o", linestyle="none"
+                    [], [],
+                    color=color_y[index],
+                    marker="o",
+                    linestyle="none",
+                    markersize=6,
                 )
                 for index in range(len(levels))
             ]
-            legend_expression = axis.legend(
-                handles=handles,
-                labels=list(levels),
-                loc="lower right",
-                title=legend_title,
-                bbox_to_anchor=(1.1, -0.1),
-                frameon=False,
-                ncol=int(ncol_legend),
-                fontsize=_font_size(size_legend, figsize),
+            legends.append(
+                axis.legend(
+                    handles=handles,
+                    labels=list(levels),
+                    title=legend_title,
+                    loc="lower right",
+                    bbox_to_anchor=(1.0, 0.0),
+                    borderaxespad=0.0,
+                    frameon=False,
+                    ncol=int(ncol_legend),
+                    fontsize=legend_size,
+                    title_fontsize=legend_size,
+                )
             )
-            axis.add_artist(legend_expression)
+        legends.append(
+            axis.legend(
+                handles=[mlines.Line2D([], [], linestyle="none")],
+                labels=[f"r={cutoff}"],
+                title="Correlation cut-off",
+                loc="upper right",
+                bbox_to_anchor=(1.0, 1.0),
+                borderaxespad=0.0,
+                frameon=False,
+                fontsize=legend_size,
+                title_fontsize=legend_size,
+            )
+        )
+        legends.append(
+            axis.legend(
+                handles=[mlines.Line2D([], [], linestyle="none")],
+                labels=[f"Comp {comp[0]}-{comp[1]}"],
+                loc="upper left",
+                bbox_to_anchor=(0.0, 1.0),
+                borderaxespad=0.0,
+                frameon=False,
+                fontsize=legend_size,
+            )
+        )
+        # A legend replaces the previous one of the axes, so the legends that
+        # are not the last one are added again.
+        for legend in legends[:-1]:
+            axis.add_artist(legend)
     if title is not None:
-        axis.set_title(title, pad=30)
+        axis.set_title(title)
 
     return PlotResult(
         fig=fig,
@@ -707,9 +914,11 @@ def plot_circos(
             "band_labels": data["band_labels"],
             "band_profiles": data["band_profiles"],
             "layout": data["layout"],
+            "polylines": polylines,
             "cutoff": float(cutoff),
             "comp": comp,
-            "colors": list(color_blocks),
+            "levels": levels,
+            "colors": [shades[name][1] for name in blocks_order],
             "colors_y": list(color_y),
         },
     )
