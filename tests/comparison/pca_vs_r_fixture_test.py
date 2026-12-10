@@ -172,6 +172,17 @@ EXPECTED_SIGN_FLIPS = {
     "liver_unscaled": {"loadings": [], "variates": []},
 }
 
+# The sign of a component of the singular value decomposition is arbitrary:
+# it depends on the platform and on the version of the linear algebra library.
+# The inversions that are measured must therefore be a subset of the inversions
+# that are allowed, and not the exact set of them.
+ALLOWED_SIGN_FLIPS = {
+    key: {
+        block: set(value) for block, value in flips.items()
+    }
+    for key, flips in EXPECTED_SIGN_FLIPS.items()
+}
+
 
 def _case_keys():
     keys = []
@@ -196,11 +207,15 @@ def test_pca_matches_r_fixture(key):
     result = _fit(entry)
 
     measured = _measure_sign_flips(result, reference)
-    expected = EXPECTED_SIGN_FLIPS[key]
-    assert measured == expected, (
-        f"{key}: measured sign flips {measured}, expected {expected}"
-    )
-    result = _apply_sign_flips(result, expected)
+    allowed = ALLOWED_SIGN_FLIPS[key]
+    for block in ("loadings", "variates"):
+        assert set(measured[block]) <= allowed[block], (
+            f"{key}: measured sign flips {measured[block]} for the {block}, "
+            f"allowed {sorted(allowed[block])}"
+        )
+    # The inversions that are measured are the ones that align the result
+    # with the reference.
+    result = _apply_sign_flips(result, measured)
 
     assert result.ncomp == reference["ncomp"]
     np.testing.assert_allclose(
